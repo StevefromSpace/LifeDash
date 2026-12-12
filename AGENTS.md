@@ -10,7 +10,7 @@
   - SBI, Kerala Gramin Bank and Bank of Baroda for now. Multi-currency comes later (the owner lives and works in India now; may work abroad in the future while investing in India).
   - Statement and SMS samples are pending from the owner. Kerala Gramin Bank is the priority. Remind them; don't block other work.
 - **Apps:**
-  - Tauri v2 Windows desktop + Android (sideloaded). Each device has a local encrypted DB, and devices sync peer-to-peer over Tailscale/LAN. A home server comes later.
+  - **Desktop = local website** (decided 2026-12-12): a Rust `axum` server on the laptop, bound to 127.0.0.1 (plus Tailscale later), serving the same `app/ui` in the browser. Android = Tauri v2 app (needs SMS access). Each device has a local encrypted DB, and devices sync peer-to-peer over Tailscale/LAN. A home server comes later.
   - No cloud services for user data.
 - **SMS auto-logging:**
   - SMS creates *provisional* transactions, and statements reconcile them (`crates/core/src/reconcile.rs`).

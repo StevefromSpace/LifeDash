@@ -61,3 +61,6 @@ cargo tauri dev                   # run desktop app (from app/)
 - Hardened CI and GitHub.
 - Started the encrypted store.
 - Added AGENTS.md + docs/PLAN.md for the Codex handover on 2026-12-18.
+
+### 2026-12-12: decision
+- Desktop changed from a Tauri app to a **local website** (axum server on the laptop, opened in the browser), at the owner's request. Android stays Tauri. The laptop server acts as a sync peer. The Tauri desktop shell remains until the server replaces it.
