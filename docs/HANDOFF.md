@@ -50,7 +50,7 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 - **Waiting on the user:** masked statement + SMS samples from **Kerala Gramin Bank, SBI and Bank of Baroda**.
 
 ## Next steps
-1. Get the `android` workflow green, then install the APK on the phone (`adb install -r`).
+1. ~~Android workflow green~~ (done, run 49010911293). Install the APK on the phone: `adb` is at `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe` (not on PATH).
 2. Get CI green on the PR and merge.
 3. Login (password + session cookie, argon2) for the website; it unlocks the store. PIN lock on Android.
 4. Serve real data: JSON API in `crates/server`, Tauri commands on Android; replace demo data in `app/ui/app.js`.
