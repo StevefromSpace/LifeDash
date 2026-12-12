@@ -67,6 +67,7 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 - APK built on GitHub (run 49010911293), installed and opened on Galaxy A16: Today screen renders (demo data). Status-bar overlap noted.
 - Owner is a student; plan must evolve with life phases (see Owner context).
 - Owner's current expense tracking: Google Sheets in Drive (`My Drive/2026 Expense .gsheet`, also 2025, `Expenses Total 2025/2026`, `Expense_Format_v2`). `.gsheet` files are only pointers; need an .xlsx export (into gitignored `samples/`) to study columns/categories and build a one-time importer so history isn't lost.
+- Studied owner's 2026 sheet; PLAN.md now has a section "What the owner's 2.5 years of Google Sheets tell us" with 11 design changes (owner's categories, splits, quick-entry syntax, Cash/UPI Lite wallets, income sources, automated balance audit, subscription end dates, SIP plans, IOUs, yearly summary, sheet import). Read it before Phase 2.
 - Paused here by owner. Resume at Next steps 2b/3. Still waiting on KGB/SBI/BoB statement + SMS samples.
 
 ### 2026-12-12 (CI fixes)

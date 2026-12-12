@@ -142,10 +142,40 @@ The repo is empty (only the initial commit). The goal is a personal life dashboa
   - Restoring is one command.
   - The other device still holds a full copy as a natural extra backup.
 
+## What the owner's 2.5 years of Google Sheets tell us (studied 2026-12-13)
+Source: `2026 Expense .xlsx` (sheets: Total, Income, Expense, Monthly, Investment, one per month). Older sheets: 2024-25, 2025, Expenses Total, Expense_Format_v2. Private data, never commit.
+
+**How the owner tracks today**
+- One row per day: `total` + description like `Food(198) + Travel(493+1050) + Snacks(20)`. Category is the word, amounts in brackets.
+- Separate sheets for income (with source breakdown), monthly recurring (subscriptions/recharges/gym), and investments (per-fund SIP status + plan notes).
+- **Manual balance audits**: "Audit 20/03/2026 – Equal(28859)" with BOB/SBI/KGB balances, marked pass/fail. This is reconciliation done by hand.
+- Owner's own wish list in the sheet: proper categories, a subscription section, expanded descriptions, *less* typing detail.
+
+**2026 facts that shape the design**
+- Income ₹1.50L, spend ₹1.27L, recurring ₹13.8k, SIPs ₹19k → net −₹10.5k for the year. Spend rose from ₹5k (Jan) to ₹18k (Oct).
+- ~300 small food/snack/drink entries a year (₹20–200) ≈ 28% of spend. Shopping ≈ ₹23k, travel ≈ ₹16k.
+- ~₹6k went to Cash / UPI Lite with no detail (invisible to SMS and statements).
+- Income is mixed: family "Expense" money, allowance, side earnings (computer-parts sales, IoT, projects, server).
+- Family spends appear as their own items (Papa/Amma/Kunju recharge/shopping); debts lent/forgiven too.
+
+**Changes to the plan because of this**
+1. **Category set = the owner's words**, not a generic list: Food, Snacks, Drinks, Shopping, Travel, Recharge, Subscriptions, Gym, Print, Tech/Server, Health, Family, Donation, Debt, Cash. Aliases merge variants (`Snacks+Drink`, `Drink&Snack`, `UPI_Lite`/`UPI Lite`). Merchant rules map Swiggy/Zepto/Instamart/KFC → Food, Amazon → Shopping, Vi/Jio/Airtel → Recharge.
+2. **Split transactions**: one payment can be `Snacks(20)+Drinks(60)`. Txn gets optional splits (category, amount); sum must equal the txn.
+3. **Quick-entry box that accepts the owner's own syntax**: type `Food(198) + Travel(80)` and it becomes split entries. Zero learning curve, and the same parser powers the sheet import.
+4. **Cash & UPI Lite wallets** as accounts. A top-up is a *transfer* (not spend); spends from them need a 2-second "what was it?" prompt (notification on phone). This closes the ₹6k blind spot.
+5. **Income sources** as first-class: Family support, Allowance, Side income (parts sales / IoT / projects), Refund. Dashboard shows "own earnings" growing separately — fits the student → job path.
+6. **Balance audit, automated**: per-account expected balance vs. latest balance from SMS/statement; show pass/fail history like the sheet's audit log. Manual "count my cash" audit for the Cash wallet.
+7. **Subscriptions & plans with end dates**: gym ("4499 for 4.5 months, ends 30/11/2026"), recharges, YouTube, Google AI, AMC. Reminders before expiry; auto-detect from recurring SMS.
+8. **Investment plans as dated notes → reminders**: per fund SIP amount/status (Active/Paused/Stopped) + plan ("stop PSU June 2027", "ELSS withdraw May 2028"). Track invested-to-date per fund even before CAS import.
+9. **People / IOUs**: lent, borrowed, forgiven ("Debt_forgiven(200)"), and family spends tagged to a person.
+10. **Yearly + monthly summary screen** mirroring the "Total" sheet (income, spend, recurring, invested, saved, carried over from last year) — then the "money wrapped" story view.
+11. **One-time history import** of all sheets (2024–2026): parse the daily description syntax, keep each original line in `notes`, flag unparseable bits (typos like `Snacks(60`) for review rather than guessing. Imported rows get `source = Sheet`, so later SMS/statement reconciliation never touches them.
+
 ## Architecture
 - **Workspace**:
   - `crates/core` holds models, migrations, parsers, reconciliation, sync and the AI trait, plus tests.
-  - `apps/desktop` and `apps/android` are the Tauri v2 shells.
+  - `crates/server` serves the desktop as a **local website** on 127.0.0.1 (decided 2026-12-12; no desktop app).
+  - `app/src-tauri` is the Tauri v2 **Android** shell (needed to read SMS); `app/ui` is shared by both.
   - `crates/sync-server` is a small `axum` binary used later for the home server.
 - **Storage**: `sqlx` with SQLCipher (`libsqlite3-sys` bundled-sqlcipher).
 - **UI**: plain HTML + htmx-style partials rendered by Rust commands, plus uPlot charts. No heavy JS framework.
@@ -158,9 +188,9 @@ The repo is empty (only the initial commit). The goal is a personal life dashboa
 
 ## Modules
 1. **Today screen**: spend today, budget left, bills due, today's workout, upcoming events, goal streaks.
-2. **Money**: accounts, transactions, budgets, SMS feed, statement import, reconciliation inbox.
-3. **Bills and subscriptions**: detected automatically from recurring transactions, with reminders.
-4. **Investments and net worth**.
+2. **Money**: accounts (banks + Cash + UPI Lite wallets), split transactions, quick-entry in the owner's `Food(198) + Travel(80)` syntax, income sources, budgets, SMS feed, statement import, reconciliation inbox, balance-audit history, people/IOUs, monthly + yearly summary.
+3. **Bills and subscriptions**: recharges, YouTube, gym memberships with start/end dates; detected from recurring transactions; reminders before expiry.
+4. **Investments and net worth**: per-fund SIP status + dated plans (reminders), invested-to-date, then CAS/NAV for live value.
 5. **Gym**: workout templates, logging sets, personal records, progressive-overload chart.
 6. **Health**: weight, sleep, water and steps, entered by hand. Health Connect import comes later.
 7. **Goals**: tied to real data ("save ₹1L" reads money, "bench 80kg" reads gym).
@@ -175,17 +205,16 @@ Estimates assume about 10–12 hours a week. The app becomes usable after Phase 
 |---|---|---|
 | 0 | CI gate, branch protection, signing keys, workspace layout | 0.5 wk |
 | 1 | Tauri desktop + Android shells, encrypted SQLite, migrations + backup-before-migrate, PIN lock, Today page | 2 wk |
-| 2 | Money + SBI/BoB/KGB statement parsers + tests | 2 wk |
+| 2 | Money (categories, splits, quick-entry, Cash/UPI Lite wallets) + **sheet history import** + SBI/BoB/KGB statement parsers + tests | 2.5 wk |
 | 3 | On-phone SMS reading + reconciliation + rules categoriser | 2 wk |
 | 3b | Device pairing + phone↔laptop sync → **start using it daily** | 2 wk |
-| 4 | Bills/subscriptions + budgets | 1 wk |
+| 4 | Bills/subscriptions (with end dates) + budgets + balance-audit + monthly/yearly summary | 1.5 wk |
 | 5 | Gym + health | 1–2 wk |
 | 6 | Investments (CAS + AMFI) + net worth | 2 wk |
 | 7 | Google Calendar sync + goals | 2 wk |
 | 8 | Tasks/notes/reading | 1 wk |
 | 9 | Local AI (mistralrs) | 2 wk |
 | 10 | Multi-currency, other banks | 1–2 wk |
-
 | 11 | Optional home sync server (`crates/sync-server`) | 1 wk |
 
 Total: about 20–24 weeks for every feature, with daily use starting around week 9.
@@ -210,3 +239,4 @@ Total: about 20–24 weeks for every feature, with daily use starting around wee
 - Banks: SBI, Kerala Gramin Bank, Bank of Baroda (confirmed).
 - One anonymised statement from each.
 - 3–4 sample transaction SMS from each bank, with numbers masked.
+- Exports (.xlsx) of the older sheets (2024-25, 2025, Expenses Total, Expense_Format_v2) for the history import. 2026 already received (in Downloads, not in repo).
