@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use crate::money::{Source, StatementLine, Status, Txn};
 
@@ -11,11 +11,7 @@ pub const MATCH_WINDOW_DAYS: i64 = 2;
 
 /// Returns the new transaction list; the input is not modified.
 /// `period` is the inclusive date range the statement covers.
-pub fn reconcile(
-    existing: &[Txn],
-    lines: &[StatementLine],
-    period: (NaiveDate, NaiveDate),
-) -> Vec<Txn> {
+pub fn reconcile(existing: &[Txn], lines: &[StatementLine], period: (Date, Date)) -> Vec<Txn> {
     let mut out = existing.to_vec();
     let mut seen: HashSet<String> = out.iter().filter_map(|t| t.line_key.clone()).collect();
     let accounts: HashSet<&str> = lines.iter().map(|l| l.account.as_str()).collect();
@@ -82,7 +78,7 @@ fn find_match(txns: &[Txn], line: &StatementLine) -> Option<usize> {
     txns.iter()
         .enumerate()
         .filter(|(_, t)| open(t))
-        .map(|(i, t)| (i, (t.date - line.date).num_days().abs()))
+        .map(|(i, t)| (i, i64::from((t.date - line.date).get_days()).abs()))
         .filter(|&(_, d)| d <= MATCH_WINDOW_DAYS)
         .min_by_key(|&(_, d)| d)
         .map(|(i, _)| i)
@@ -93,11 +89,11 @@ mod tests {
     use super::*;
     use crate::money::Direction;
 
-    fn d(day: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 11, day).unwrap()
+    fn d(day: u32) -> Date {
+        jiff::civil::date(2026, 11, day as i8)
     }
     const NOV: (u32, u32) = (1, 30);
-    fn period() -> (NaiveDate, NaiveDate) {
+    fn period() -> (Date, Date) {
         (d(NOV.0), d(NOV.1))
     }
 
@@ -178,7 +174,7 @@ mod tests {
     #[test]
     fn sms_outside_period_stays_provisional() {
         let late = Txn {
-            date: NaiveDate::from_ymd_opt(2026, 12, 2).unwrap(),
+            date: jiff::civil::date(2026, 12, 2),
             ..sms(1, 1, None)
         };
         let out = reconcile(&[late], &[line(5, 500, None)], period());

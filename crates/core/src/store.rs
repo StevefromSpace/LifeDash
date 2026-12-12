@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use rusqlite::{Connection, Row, params};
 
 use crate::money::{Direction, Source, Status, Txn};
@@ -114,7 +114,7 @@ fn read_txn(r: &Row) -> Result<Txn, StoreError> {
         id: r.get(0)?,
         account: r.get(1)?,
         date: date
-            .parse::<NaiveDate>()
+            .parse::<Date>()
             .map_err(|_| StoreError::Corrupt(format!("date {date}")))?,
         amount_minor: r.get(3)?,
         currency: r.get(4)?,
@@ -211,7 +211,7 @@ mod tests {
         Txn {
             id: id.into(),
             account: "SBI-1234".into(),
-            date: NaiveDate::from_ymd_opt(2026, 11, 5).unwrap(),
+            date: jiff::civil::date(2026, 11, 5),
             amount_minor: 12_345,
             currency: "INR".into(),
             direction: Direction::Credit,

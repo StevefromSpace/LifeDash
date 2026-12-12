@@ -23,9 +23,7 @@ jobs:
       - run: cargo install tauri-cli --version "^2" --locked
       - name: Build debug APK (arm64)
         working-directory: app
-        env:
-          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
-        run: cargo tauri android build --debug --target aarch64 --apk
+        run: NDK_HOME="$ANDROID_NDK_LATEST_HOME" cargo tauri android build --debug --target aarch64 --apk
       - uses: actions/upload-artifact@v4
         with:
           name: lifedash-debug-apk

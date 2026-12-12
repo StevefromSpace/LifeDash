@@ -1,4 +1,4 @@
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
@@ -28,7 +28,7 @@ pub struct Txn {
     /// UUID v7 string; stable across devices for sync.
     pub id: String,
     pub account: String,
-    pub date: NaiveDate,
+    pub date: Date,
     pub amount_minor: i64,
     pub currency: String,
     pub direction: Direction,
@@ -47,7 +47,7 @@ pub struct Txn {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatementLine {
     pub account: String,
-    pub date: NaiveDate,
+    pub date: Date,
     pub amount_minor: i64,
     pub currency: String,
     pub direction: Direction,
