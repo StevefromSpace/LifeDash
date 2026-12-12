@@ -28,6 +28,7 @@ LifeDash is a local-first personal life dashboard. It covers money, investments,
 | `app/ui/` | Static UI (no npm): Today screen with demo data |
 | `docs/sync-design.md` | Sync protocol design (HLC LWW, Noise, QR pairing) |
 | `.github/workflows/ci.yml` | fmt, clippy, tests, cargo-deny, audit, gitleaks |
+| `.github/workflows/android.yml` | Builds the debug Android APK on Linux, uploads it as an artifact |
 
 ## How to run
 ```
@@ -44,12 +45,12 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
   - Today UI (demo data)
   - Android project generated
   - sync design doc, CI hardening and GitHub security
-- **Windows build needs Strawberry Perl** on PATH (vendored OpenSSL for SQLCipher). Git Bash's perl fails with `Can't locate Locale/Maketext/Simple.pm`. GitHub Windows runners already have it.
-- **Android build:** first attempt failed on that same Perl issue; retrying with Strawberry Perl. Not yet run on the phone (Samsung Galaxy A16, USB debugging on).
+- **Windows (website) build needs Strawberry Perl** on PATH (vendored OpenSSL for SQLCipher); installed system-wide via winget. Git Bash's perl fails with `Can't locate Locale/Maketext/Simple.pm`.
+- **Android APK is built on GitHub, not locally** (decided 2026-12-12). Cross-compiling OpenSSL for Android on Windows needs a Unix perl + `make` (Strawberry is rejected: "Please use a perl matching the building platform"). Workflow `.github/workflows/android.yml` builds a debug arm64 APK on ubuntu and uploads artifact `lifedash-debug-apk`. Install: `gh run download -n lifedash-debug-apk` then `adb install -r <apk>`. Phone: Samsung Galaxy A16 (SM-A166P), USB debugging on. If local Android builds are ever needed: install MSYS2 (perl + make).
 - **Waiting on the user:** masked statement + SMS samples from **Kerala Gramin Bank, SBI and Bank of Baroda**.
 
 ## Next steps
-1. Get the Android APK building and installed on the phone (`adb install`).
+1. Get the `android` workflow green, then install the APK on the phone (`adb install -r`).
 2. Get CI green on the PR and merge.
 3. Login (password + session cookie, argon2) for the website; it unlocks the store. PIN lock on Android.
 4. Serve real data: JSON API in `crates/server`, Tauri commands on Android; replace demo data in `app/ui/app.js`.
@@ -58,6 +59,9 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 7. Sync per `docs/sync-design.md` (laptop server is a sync peer). Open points: `reconcile` must be order-independent, and a new migration is needed (`user_hlc`, `extra_json`, `sync_*`).
 
 ## Log
+### 2026-12-12 (Android build)
+- Local Windows Android build failed twice on OpenSSL/Perl. Moved APK builds to GitHub Actions (`android.yml`). Strawberry Perl kept: it is needed for Windows builds of the encrypted store.
+
 ### 2026-12-12 (later)
 - Encrypted store committed. Desktop Tauri entry removed; `crates/server` local website added. Android project generated; first APK build failed on Perl.
 
