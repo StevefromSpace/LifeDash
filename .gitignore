@@ -1,1 +1,14 @@
 /target
+# never commit personal data, databases, keys or bank samples
+*.db
+*.db-*
+*.bak-*
+*.sqlite*
+samples/
+*.pdf
+*.xls
+*.xlsx
+*.csv
+*.jks
+*.keystore
+.env
