@@ -1,0 +1,339 @@
+//! Encrypted (SQLCipher) on-disk store for transactions.
+
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use jiff::civil::Date;
+use rusqlite::{Connection, Row, params};
+
+use crate::money::{Direction, Source, Status, Txn};
+
+macro_rules! txn_params {
+    ($t:expr) => {
+        params![
+            $t.id,
+            $t.account,
+            $t.date.to_string(),
+            $t.amount_minor,
+            $t.currency,
+            direction_str($t.direction),
+            source_str($t.source),
+            status_str($t.status),
+            $t.narration,
+            $t.rrn,
+            $t.category,
+            $t.notes,
+            $t.line_key
+        ]
+    };
+}
+
+// Migrations are additive-only and never edited after release: to change the schema, append a
+// new file. `PRAGMA user_version` = number of migrations applied, so order here is the version.
+static MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_txn.sql")];
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("wrong key (or not a LifeDash database)")]
+    WrongKey,
+    #[error("database schema v{found} is newer than this app supports (v{supported})")]
+    TooNew { found: usize, supported: usize },
+    #[error("corrupt value in database: {0}")]
+    Corrupt(String),
+    #[error("database error: {0}")]
+    Db(#[from] rusqlite::Error),
+    #[error("clock error: {0}")]
+    Clock(#[from] std::time::SystemTimeError),
+}
+
+pub struct Store {
+    conn: Connection,
+}
+
+impl Store {
+    pub fn open(path: &Path, key: &str) -> Result<Store, StoreError> {
+        let mut conn = Connection::open(path)?;
+        // pragma_update quotes the value; the key never reaches SQL as raw text.
+        conn.pragma_update(None, "key", key)?;
+        conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .map_err(|_| StoreError::WrongKey)?;
+        conn.pragma_update(None, "foreign_keys", true)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        migrate(&mut conn, path, MIGRATIONS)?;
+        Ok(Store { conn })
+    }
+
+    pub fn insert_txn(&self, t: &Txn) -> Result<(), StoreError> {
+        self.conn.execute(
+            "INSERT INTO txn (id, account, date, amount_minor, currency, direction, source, \
+             status, narration, rrn, category, notes, line_key) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+            txn_params!(t),
+        )?;
+        Ok(())
+    }
+
+    /// Insert or update by id in one transaction. Sync columns are left untouched.
+    pub fn upsert_many(&mut self, txns: &[Txn]) -> Result<(), StoreError> {
+        let tx = self.conn.transaction()?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO txn (id, account, date, amount_minor, currency, direction, source, \
+                 status, narration, rrn, category, notes, line_key) \
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13) \
+                 ON CONFLICT(id) DO UPDATE SET account=excluded.account, date=excluded.date, \
+                 amount_minor=excluded.amount_minor, currency=excluded.currency, \
+                 direction=excluded.direction, source=excluded.source, status=excluded.status, \
+                 narration=excluded.narration, rrn=excluded.rrn, category=excluded.category, \
+                 notes=excluded.notes, line_key=excluded.line_key",
+            )?;
+            for t in txns {
+                stmt.execute(txn_params!(t))?;
+            }
+        }
+        Ok(tx.commit()?)
+    }
+
+    /// Live (not soft-deleted) txns of an account, oldest first.
+    pub fn list_txns(&self, account: &str) -> Result<Vec<Txn>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, account, date, amount_minor, currency, direction, source, status, \
+             narration, rrn, category, notes, line_key FROM txn \
+             WHERE account = ?1 AND deleted = 0 ORDER BY date, id",
+        )?;
+        let rows = stmt.query_map([account], |r| Ok(read_txn(r)))?;
+        rows.map(|r| r?).collect()
+    }
+}
+
+fn read_txn(r: &Row) -> Result<Txn, StoreError> {
+    let date: String = r.get(2)?;
+    Ok(Txn {
+        id: r.get(0)?,
+        account: r.get(1)?,
+        date: date
+            .parse::<Date>()
+            .map_err(|_| StoreError::Corrupt(format!("date {date}")))?,
+        amount_minor: r.get(3)?,
+        currency: r.get(4)?,
+        direction: parse_direction(&r.get::<_, String>(5)?)?,
+        source: parse_source(&r.get::<_, String>(6)?)?,
+        status: parse_status(&r.get::<_, String>(7)?)?,
+        narration: r.get(8)?,
+        rrn: r.get(9)?,
+        category: r.get(10)?,
+        notes: r.get(11)?,
+        line_key: r.get(12)?,
+    })
+}
+
+fn direction_str(d: Direction) -> &'static str {
+    match d {
+        Direction::Debit => "debit",
+        Direction::Credit => "credit",
+    }
+}
+
+fn parse_direction(s: &str) -> Result<Direction, StoreError> {
+    match s {
+        "debit" => Ok(Direction::Debit),
+        "credit" => Ok(Direction::Credit),
+        _ => Err(StoreError::Corrupt(format!("direction {s}"))),
+    }
+}
+
+fn source_str(s: Source) -> &'static str {
+    match s {
+        Source::Sms => "sms",
+        Source::Statement => "statement",
+    }
+}
+
+fn parse_source(s: &str) -> Result<Source, StoreError> {
+    match s {
+        "sms" => Ok(Source::Sms),
+        "statement" => Ok(Source::Statement),
+        _ => Err(StoreError::Corrupt(format!("source {s}"))),
+    }
+}
+
+fn status_str(s: Status) -> &'static str {
+    match s {
+        Status::Provisional => "provisional",
+        Status::Confirmed => "confirmed",
+        Status::NeedsReview => "needs_review",
+    }
+}
+
+fn parse_status(s: &str) -> Result<Status, StoreError> {
+    match s {
+        "provisional" => Ok(Status::Provisional),
+        "confirmed" => Ok(Status::Confirmed),
+        "needs_review" => Ok(Status::NeedsReview),
+        _ => Err(StoreError::Corrupt(format!("status {s}"))),
+    }
+}
+
+fn migrate(conn: &mut Connection, path: &Path, migrations: &[&str]) -> Result<(), StoreError> {
+    let current = conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? as usize;
+    let known = migrations.len();
+    if current > known {
+        return Err(StoreError::TooNew {
+            found: current,
+            supported: known,
+        });
+    }
+    if current == known {
+        return Ok(());
+    }
+    if current > 0 {
+        // VACUUM INTO keeps the copy encrypted with the same key.
+        let ts = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+        let backup = format!("{}.bak-v{current}-{ts}", path.display());
+        conn.execute("VACUUM INTO ?1", [backup])?;
+    }
+    for (i, sql) in migrations.iter().enumerate().skip(current) {
+        let tx = conn.transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", (i + 1) as i64)?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn txn(id: &str) -> Txn {
+        Txn {
+            id: id.into(),
+            account: "SBI-1234".into(),
+            date: jiff::civil::date(2026, 11, 5),
+            amount_minor: 12_345,
+            currency: "INR".into(),
+            direction: Direction::Credit,
+            rrn: Some("R1".into()),
+            narration: "it's \"quoted\"".into(),
+            category: None,
+            notes: Some("n".into()),
+            source: Source::Statement,
+            status: Status::NeedsReview,
+            line_key: Some("k".into()),
+        }
+    }
+
+    #[test]
+    fn roundtrip_across_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.db");
+        let t = txn("a");
+        Store::open(&path, "pw").unwrap().insert_txn(&t).unwrap();
+        let s = Store::open(&path, "pw").unwrap();
+        assert_eq!(s.list_txns("SBI-1234").unwrap(), vec![t]);
+        assert!(s.list_txns("other").unwrap().is_empty());
+    }
+
+    #[test]
+    fn upsert_inserts_then_updates() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), "pw").unwrap();
+        let mut t = txn("a");
+        s.upsert_many(&[t.clone(), txn("b")]).unwrap();
+        t.status = Status::Confirmed;
+        s.upsert_many(std::slice::from_ref(&t)).unwrap();
+        let got = s.list_txns("SBI-1234").unwrap();
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0], t);
+    }
+
+    #[test]
+    fn wrong_key_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.db");
+        Store::open(&path, "right").unwrap();
+        assert!(matches!(
+            Store::open(&path, "wrong"),
+            Err(StoreError::WrongKey)
+        ));
+    }
+
+    #[test]
+    fn key_with_quote_is_safe() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.db");
+        Store::open(&path, "a'; DROP TABLE txn; --").unwrap();
+        Store::open(&path, "a'; DROP TABLE txn; --").unwrap();
+    }
+
+    #[test]
+    fn file_is_not_plaintext() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.db");
+        Store::open(&path, "pw")
+            .unwrap()
+            .insert_txn(&txn("a"))
+            .unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(!bytes.windows(15).any(|w| w == b"SQLite format 3"));
+    }
+
+    #[test]
+    fn pending_migration_on_existing_data_makes_encrypted_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.db");
+        Store::open(&path, "pw")
+            .unwrap()
+            .insert_txn(&txn("a"))
+            .unwrap();
+        let mut conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "key", "pw").unwrap();
+        let next = [MIGRATIONS[0], "CREATE TABLE extra (x INTEGER);"];
+        migrate(&mut conn, &path, &next).unwrap();
+        let baks: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.to_string_lossy().contains(".bak-v1-"))
+            .collect();
+        assert_eq!(baks.len(), 1);
+        let bytes = std::fs::read(&baks[0]).unwrap();
+        assert!(!bytes.windows(15).any(|w| w == b"SQLite format 3"));
+        let v: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, 2);
+    }
+
+    #[test]
+    fn fresh_db_makes_no_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        Store::open(&dir.path().join("t.db"), "pw").unwrap();
+        let n = std::fs::read_dir(dir.path()).unwrap().count();
+        assert!(
+            std::fs::read_dir(dir.path())
+                .unwrap()
+                .all(|e| { !e.unwrap().file_name().to_string_lossy().contains(".bak-") }),
+            "{n} files"
+        );
+    }
+
+    #[test]
+    fn too_new_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.db");
+        Store::open(&path, "pw").unwrap();
+        let conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "key", "pw").unwrap();
+        conn.pragma_update(None, "user_version", 99).unwrap();
+        drop(conn);
+        assert!(matches!(
+            Store::open(&path, "pw"),
+            Err(StoreError::TooNew {
+                found: 99,
+                supported: 1
+            })
+        ));
+    }
+}

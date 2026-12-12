@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>LifeDash</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <nav class="nav" aria-label="Primary">
+    <ul class="nav-list">
+      <li><a class="nav-link" href="#today" aria-current="page"><span class="nav-icon" aria-hidden="true">&#8962;</span><span>Today</span></a></li>
+      <li><a class="nav-link" href="#money"><span class="nav-icon" aria-hidden="true">&#8377;</span><span>Money</span></a></li>
+      <li><a class="nav-link" href="#gym"><span class="nav-icon" aria-hidden="true">&#9889;</span><span>Gym</span></a></li>
+      <li><a class="nav-link" href="#goals"><span class="nav-icon" aria-hidden="true">&#9873;</span><span>Goals</span></a></li>
+      <li><a class="nav-link" href="#more"><span class="nav-icon" aria-hidden="true">&#8943;</span><span>More</span></a></li>
+    </ul>
+  </nav>
+
+  <div class="shell">
+    <header class="topbar">
+      <h1 class="brand">LifeDash</h1>
+      <time class="today-date" id="today-date"></time>
+      <button class="icon-btn" type="button" aria-label="Notifications">
+        <span aria-hidden="true">&#9830;</span>
+      </button>
+    </header>
+
+    <main id="main" class="grid">
+      <section class="card card-spend" aria-labelledby="spend-title">
+        <h2 id="spend-title">Today's spend</h2>
+        <p class="big-number" id="spend-today"></p>
+        <h3 class="sub-title">Budget left this month</h3>
+        <p class="muted" id="budget-left"></p>
+        <progress id="budget-bar" max="100" value="0" aria-label="Budget used this month"></progress>
+      </section>
+
+      <section class="card" aria-labelledby="bills-title">
+        <h2 id="bills-title">Bills due soon</h2>
+        <ul class="list" id="bills"></ul>
+      </section>
+
+      <section class="card" aria-labelledby="workout-title">
+        <h2 id="workout-title">Workout today</h2>
+        <p class="workout-name" id="workout-name"></p>
+        <p class="muted" id="workout-detail"></p>
+      </section>
+
+      <section class="card" aria-labelledby="goals-title">
+        <h2 id="goals-title">Goals progress</h2>
+        <ul class="list" id="goals"></ul>
+      </section>
+
+      <section class="card" aria-labelledby="events-title">
+        <h2 id="events-title">Upcoming events</h2>
+        <ul class="list" id="events"></ul>
+      </section>
+
+      <section class="card" aria-labelledby="quick-title">
+        <h2 id="quick-title">Quick add</h2>
+        <button class="btn" type="button">Add entry</button>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
