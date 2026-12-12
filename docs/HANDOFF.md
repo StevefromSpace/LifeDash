@@ -6,6 +6,9 @@
 ## What LifeDash is
 LifeDash is a local-first personal life dashboard. It covers money, investments, gym, health, goals, calendar, bills, tasks and notes. It runs as a Windows desktop app and an Android app, built with Tauri v2 and a shared Rust core. Data is stored encrypted on each device and synced directly between devices (over Tailscale or LAN). There is no cloud, and the AI runs locally.
 
+## Owner context
+- Owner is a **student** in India. Life will change (job, moving abroad, income types), so modules must stay easy to add, hide or reshape. Prefer small, removable features; keep schema additive so old data survives each change.
+
 ## Rules that never bend
 - **It's a production app.** Nothing may break between updates, and no user data may ever be lost.
 - **Every change goes through a PR** into `main`. CI must be green: the `check`, `supply-chain` and `secrets` jobs. `main` is protected, and that includes admins.
@@ -50,8 +53,9 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 - **Waiting on the user:** masked statement + SMS samples from **Kerala Gramin Bank, SBI and Bank of Baroda**.
 
 ## Next steps
-1. ~~Android workflow green~~ (done, run 49010911293). Install the APK on the phone: `adb` is at `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe` (not on PATH).
-2. Get CI green on the PR and merge.
+1. ~~Android workflow green + APK on phone~~ (done 2026-12-13). Debug package id is `com.lifedash.app.debug`; launch: `adb shell am start -n com.lifedash.app.debug/com.lifedash.app.MainActivity`. `adb` is at `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe` (not on PATH).
+2. CI is green on PR #1: merge it (owner's call).
+2b. Bug: Android header overlaps the status bar; add safe-area padding (`env(safe-area-inset-top)` + `viewport-fit=cover`) in `app/ui`.
 3. Login (password + session cookie, argon2) for the website; it unlocks the store. PIN lock on Android.
 4. Serve real data: JSON API in `crates/server`, Tauri commands on Android; replace demo data in `app/ui/app.js`.
 5. Autostart the server on Windows login.
@@ -59,6 +63,11 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 7. Sync per `docs/sync-design.md` (laptop server is a sync peer). Open points: `reconcile` must be order-independent, and a new migration is needed (`user_hlc`, `extra_json`, `sync_*`).
 
 ## Log
+### 2026-12-13
+- APK built on GitHub (run 49010911293), installed and opened on Galaxy A16: Today screen renders (demo data). Status-bar overlap noted.
+- Owner is a student; plan must evolve with life phases (see Owner context).
+- Paused here by owner. Resume at Next steps 2b/3. Still waiting on KGB/SBI/BoB statement + SMS samples.
+
 ### 2026-12-12 (CI fixes)
 - chrono flagged unmaintained (RUSTSEC-2026-0543): replaced with `jiff` (`jiff::civil::Date`). Do not re-add chrono.
 - deny.toml: allow `blessing` (SQLite) + `WTFPL`; `allow-wildcard-paths` for workspace path deps; core is `publish = false`.
