@@ -7,7 +7,7 @@
 
 ## Owner's standing decisions (already answered; don't re-ask)
 - **Banks:**
-  - SBI, Kerala Gramin Bank and Bank of Baroda for now. Multi-currency comes later (the owner works abroad and invests in India).
+  - SBI, Kerala Gramin Bank and Bank of Baroda for now. Multi-currency comes later (the owner lives and works in India now; may work abroad in the future while investing in India).
   - Statement and SMS samples are pending from the owner. Kerala Gramin Bank is the priority. Remind them; don't block other work.
 - **Apps:**
   - Tauri v2 Windows desktop + Android (sideloaded). Each device has a local encrypted DB, and devices sync peer-to-peer over Tailscale/LAN. A home server comes later.

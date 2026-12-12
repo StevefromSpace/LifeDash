@@ -4,7 +4,7 @@
 The repo is empty (only the initial commit). The goal is a personal life dashboard that runs on your laptop and is used from both the laptop browser and your phone. It covers money (logged automatically from bank SMS and checked against bank statements), investments, gym, health, calendar (synced with Google and Samsung), goals, bills and subscriptions, and tasks/notes/reading. Constraints:
 - Rust.
 - Local-first. AI runs on your machine with **no Ollama**: it is embedded in the binary.
-- Multi-currency later (earning abroad, investing in India).
+- Multi-currency later (the owner is in India now; may work abroad in the future while investing in India).
 - Updates can roll out continuously without ever losing existing data.
 
 ## Research findings
