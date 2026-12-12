@@ -63,6 +63,7 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 - chrono flagged unmaintained (RUSTSEC-2026-0543): replaced with `jiff` (`jiff::civil::Date`). Do not re-add chrono.
 - deny.toml: allow `blessing` (SQLite) + `WTFPL`; `allow-wildcard-paths` for workspace path deps; core is `publish = false`.
 - android.yml: NDK_HOME set from runner's `ANDROID_NDK_LATEST_HOME` inside the run step.
+- android.yml: OpenSSL needs `RANLIB_aarch64_linux_android`/`AR_aarch64_linux_android` = NDK `llvm-ranlib`/`llvm-ar`.
 
 ### 2026-12-12 (Android build)
 - Local Windows Android build failed twice on OpenSSL/Perl. Moved APK builds to GitHub Actions (`android.yml`). Strawberry Perl kept: it is needed for Windows builds of the encrypted store.
