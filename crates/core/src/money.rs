@@ -25,6 +25,8 @@ pub enum Status {
 /// Money is always integer minor units (paise) plus an ISO currency code; never floats.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Txn {
+    /// UUID v7 string; stable across devices for sync.
+    pub id: String,
     pub account: String,
     pub date: NaiveDate,
     pub amount_minor: i64,

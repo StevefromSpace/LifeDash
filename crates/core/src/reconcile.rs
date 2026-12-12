@@ -35,6 +35,7 @@ pub fn reconcile(
                 t.line_key = Some(key);
             }
             None => out.push(Txn {
+                id: uuid::Uuid::now_v7().to_string(),
                 account: line.account.clone(),
                 date: line.date,
                 amount_minor: line.amount_minor,
@@ -102,6 +103,7 @@ mod tests {
 
     fn sms(day: u32, amt: i64, rrn: Option<&str>) -> Txn {
         Txn {
+            id: format!("id-{day}-{amt}"),
             account: "SBI-1234".into(),
             date: d(day),
             amount_minor: amt,
