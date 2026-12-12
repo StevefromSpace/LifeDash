@@ -1,0 +1,17 @@
+[package]
+name = "lifedash-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+axum = "0.8.9"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net"] }
+tower-http = { version = "0.7.1", features = ["fs", "set-header"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tower = { version = "0.5.3", features = ["util"] }
