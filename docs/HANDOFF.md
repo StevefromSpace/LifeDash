@@ -60,3 +60,4 @@ cargo tauri dev                   # run desktop app (from app/)
 - Built the core crate and reconcile, then the Tauri shell, Today UI and sync design doc.
 - Hardened CI and GitHub.
 - Started the encrypted store.
+- Added AGENTS.md + docs/PLAN.md for the Codex handover on 2026-12-18.
