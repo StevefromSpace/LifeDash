@@ -43,13 +43,9 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 ```
 
 ## Current status
-- **Branch:** `phase-0-core`, pushed. A PR into `main` is open; CI must go green.
-- **Done:**
-  - core + reconcile + encrypted store (15 tests)
-  - desktop local-website server (2 tests)
-  - Today UI (demo data)
-  - Android project generated
-  - sync design doc, CI hardening and GitHub security
+- **Branch:** `website-money` (PR #2, stacked on PR #1 `phase-0-core`). **Website MVP done 2026-12-13**: Today, Money, Bills/IOUs, Invest, Gym, Health, Goals, Tasks/Notes/Reading, daily backups, Windows autostart. 64 core + 15 server tests.
+- **Install/update on Windows:** `powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1` (release build to `%LOCALAPPDATA%\LifeDash\lifedash-server.exe`, scheduled task `LifeDash` at logon, hidden via `conhost --headless`). Re-run after `git pull`. UI is served from the repo's `app/ui` (path baked at build), so the repo must stay in place.
+- **Data:** `%APPDATA%\LifeDash\lifedash.db` + `lifedash.db.key`. Daily backup (hourly check) to `%APPDATA%\LifeDash\backups\lifedash-YYYY-MM-DD.db` + a key copy; keeps 14. Restore = copy a backup + key back as `lifedash.db`/`lifedash.db.key` with the server stopped.
 - **Windows (website) build needs Strawberry Perl** on PATH (vendored OpenSSL for SQLCipher); installed system-wide via winget. Git Bash's perl fails with `Can't locate Locale/Maketext/Simple.pm`.
 - **Android APK is built on GitHub, not locally** (decided 2026-12-12). Cross-compiling OpenSSL for Android on Windows needs a Unix perl + `make` (Strawberry is rejected: "Please use a perl matching the building platform"). Workflow `.github/workflows/android.yml` builds a debug arm64 APK on ubuntu and uploads artifact `lifedash-debug-apk`. Install: `gh run download -n lifedash-debug-apk` then `adb install -r <apk>`. Phone: Samsung Galaxy A16 (SM-A166P), USB debugging on. If local Android builds are ever needed: install MSYS2 (perl + make).
 - **Waiting on the user:** masked statement + SMS samples from **Kerala Gramin Bank, SBI and Bank of Baroda**.
@@ -60,12 +56,19 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 2b. ~~Android safe-area bug~~ (fixed in CSS, 2026-12-13; not yet re-checked on phone).
 3. ~~Website login~~ **removed 2026-12-13 (owner fears forgetting a password)**. DB key is a random 256-bit key in `<db>.key` next to the DB; **back up both files together**. Protections kept: Host must be 127.0.0.1/localhost (421), writes need header `x-lifedash` (403). PIN lock on Android still to do.
 4. ~~JSON API + real data on website~~ done (`crates/server/src/api/`). Android has no backend yet: `app/ui` now calls `/api/*`, so the APK shows a failing lock screen until Tauri commands or an embedded server exist. **Owner decided (2026-12-13): website first, app later.**
-4b. Website next: categories as a table + aliases (merge typo variants), monthly recurring/subscriptions view, investments view (currently Investment rows count in "Spent"), yearly summary like the sheet's Total tab, edit an entry, fix-up screen for `needs_review` rows.
-5. Autostart the server on Windows login.
+4b. ~~Website modules~~ done (see Log 2026-12-13 MVP). Known gaps to pick up: see Log "Known gaps".
+5. ~~Autostart~~ done (`scripts/install-windows.ps1`).
 6. Bank parsers once samples arrive.
 7. Sync per `docs/sync-design.md` (laptop server is a sync peer). Open points: `reconcile` must be order-independent, and a new migration is needed (`user_hlc`, `extra_json`, `sync_*`).
 
 ## Log
+### 2026-12-13 (website MVP)
+- Built by 5 parallel module agents on worktree branches, merged into `website-money`. Migrations in order: 0001 txn, 0002 money (categories+aliases, accounts/wallets, transfers, income sources, budgets, year carry-over), 0003 bills (bill_item, iou_person, iou_entry), 0004 invest (holding, contrib, value, plan), 0005 gym+health, 0006 goals/tasks/notes/reading.
+- Every module exposes `GET /api/<m>/summary?date=` → `{cards:[{title,value,detail}], due:[{date,title,kind}]}`; `app/ui/today.js` (default route) shows all cards, a merged "Coming up" list and a month calendar of due items (click a day to filter).
+- Cross-module rows in `txn`: bill mark-paid → id `bill-{id}-{due}` (idempotent); investment contribution → `invest:<id>` (category Investment, not counted as spend). Transfers between wallets never count as spend/income. IOUs never create txns.
+- `Store::backup_into` (VACUUM INTO, stays encrypted); server `daily_backup` + `spawn_backups` thread (own connection).
+- Verified in a browser on a scratch DB: all 8 pages render with no errors; quick add `Food(198) + Travel(80)` → Today shows ₹278 spent; a ₹199 bill shows on Today, in Coming up and on the calendar.
+- **Known gaps:** opening balances default 0 (owner must enter real ones in Money → setup); no NAV/XIRR (manual values only); task monthly repeat drifts after month-end clamp (Jan 31→Feb 28→28); completing a repeating task can't be undone cleanly; note edit uses `prompt()`; no goal edit; no IOU entry edit/delete UI; no Health Connect import; Google Calendar sync and the Android app come after MVP.
 ### 2026-12-13 (foundation for parallel modules)
 - Removed password/lock screen/session cookie; key file `<db>.key` (CSPRNG via `getrandom`, create-new). DB exists but key missing: server refuses to start (never makes a fresh DB over data). Store opened once at startup in `Arc<Mutex<Store>>`.
 - Removed Google Sheet importer (`sheet.rs`, `/api/import/sheet`, `calamine`). Owner starts fresh from 2027; no 2026 per-entry import (may add 2026 totals as manual summary entries). `Source::Sheet` stays only so old rows parse.

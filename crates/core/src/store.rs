@@ -237,6 +237,15 @@ fn parse_status(s: &str) -> Result<Status, StoreError> {
     }
 }
 
+impl Store {
+    /// Consistent copy of the whole DB at `dest`, encrypted with the same key. `dest` must not exist.
+    pub fn backup_into(&self, dest: &Path) -> Result<(), StoreError> {
+        self.conn
+            .execute("VACUUM INTO ?1", [dest.to_string_lossy()])?;
+        Ok(())
+    }
+}
+
 fn migrate(conn: &mut Connection, path: &Path, migrations: &[&str]) -> Result<(), StoreError> {
     let current = conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? as usize;
     let known = migrations.len();

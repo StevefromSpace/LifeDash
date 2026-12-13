@@ -201,6 +201,8 @@ Source: `2026 Expense .xlsx` (sheets: Total, Income, Expense, Monthly, Investmen
 ## Development timeline
 Estimates assume about 10–12 hours a week. The app becomes usable after Phase 3, and everything after that ships as safe incremental updates.
 
+> **Status 2026-12-13:** the website MVP (money, bills/IOUs, investments, gym, health, goals, tasks/notes/reading, Today + calendar of due items, daily backups, Windows autostart) is built. Order changed by the owner: website first, then Google Calendar sync and the Android app. See `docs/HANDOFF.md`.
+
 | Phase | Scope | Est. |
 |---|---|---|
 | 0 | CI gate, branch protection, signing keys, workspace layout | 0.5 wk |

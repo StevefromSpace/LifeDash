@@ -103,7 +103,6 @@ pub fn routes(state: AppState) -> Router {
         .merge(invest::routes())
         .merge(gym::routes())
         .merge(health::routes())
-        // .merge(bills::routes())  <- one line per module
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(middleware::from_fn(csrf))
         .with_state(state)

@@ -10,7 +10,11 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use lifedash_core::store::Store;
-use std::{net::SocketAddr, path::PathBuf, process::ExitCode};
+use std::{
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer};
 
 /// Localhost only: other devices on the Wi-Fi cannot reach it.
@@ -75,6 +79,51 @@ fn app(ui: PathBuf, state: api::AppState) -> Router {
         ))
 }
 
+/// Days of daily backups kept in `<db dir>/backups`.
+const KEEP_BACKUPS: usize = 14;
+
+/// Makes today's backup if missing, copies the key beside it (so the folder alone can restore),
+/// and deletes the oldest backups beyond [`KEEP_BACKUPS`].
+fn daily_backup(store: &Store, db: &Path, today: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let dir = db.with_file_name("backups");
+    std::fs::create_dir_all(&dir)?;
+    let dest = dir.join(format!("lifedash-{today}.db"));
+    if !dest.exists() {
+        store.backup_into(&dest)?;
+        std::fs::copy(
+            lifedash_core::keyfile::key_path(db),
+            dir.join("lifedash.db.key"),
+        )?;
+    }
+    let mut old: Vec<PathBuf> = std::fs::read_dir(&dir)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            let n = p.file_name().unwrap_or_default().to_string_lossy();
+            n.starts_with("lifedash-") && n.ends_with(".db")
+        })
+        .collect();
+    old.sort(); // names sort by date
+    for p in old.iter().rev().skip(KEEP_BACKUPS) {
+        std::fs::remove_file(p)?;
+    }
+    Ok(())
+}
+
+/// Background thread with its own DB connection: checks hourly, backs up once per day.
+fn spawn_backups(db: PathBuf) {
+    std::thread::spawn(move || {
+        loop {
+            let res = Store::open_keyed(&db).map_err(Into::into).and_then(|s| {
+                daily_backup(&s, &db, &jiff::ZonedDateTime::now().date().to_string())
+            });
+            if let Err(e) = res {
+                eprintln!("LifeDash backup failed: {e}");
+            }
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+        }
+    });
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     match run().await {
@@ -92,6 +141,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Opens (or on first run creates) the DB with the key from `<db>.key`.
     let store = Store::open_keyed(&db)?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
+    spawn_backups(db.clone());
     println!("LifeDash running at http://{addr} (data: {})", db.display());
     axum::serve(listener, app(ui_dir(), api::AppState::new(store))).await?;
     Ok(())
@@ -108,6 +158,32 @@ mod tests {
         let store = Store::open_keyed(&dir.path().join("t.db")).unwrap();
         let app = app(ui_dir(), api::AppState::new(store));
         (dir, app)
+    }
+
+    #[test]
+    fn daily_backup_once_per_day_and_prunes() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("lifedash.db");
+        let store = Store::open_keyed(&db).unwrap();
+        for d in 1..=KEEP_BACKUPS + 2 {
+            daily_backup(&store, &db, &format!("2027-01-{d:02}")).unwrap();
+        }
+        daily_backup(&store, &db, "2027-01-16").unwrap(); // same day again: no-op
+        let backups = db.with_file_name("backups");
+        let names: Vec<String> = std::fs::read_dir(&backups)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names.len(), KEEP_BACKUPS + 1, "{names:?}"); // + the key file
+        assert!(!names.contains(&"lifedash-2027-01-01.db".to_string()));
+        // The copy opens with the copied key.
+        let copy = backups.join("lifedash-2027-01-16.db");
+        std::fs::rename(
+            backups.join("lifedash.db.key"),
+            lifedash_core::keyfile::key_path(&copy),
+        )
+        .unwrap();
+        Store::open_keyed(&copy).unwrap();
     }
 
     fn get(uri: &str, host: &str) -> Request<Body> {

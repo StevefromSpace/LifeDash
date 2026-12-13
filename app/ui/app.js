@@ -1,6 +1,7 @@
 // Hash router + nav. To add a module: append one entry to ROUTES and create <module>.js
 // exporting `render(viewEl)`. The first entry is the default page.
 const ROUTES = [
+  { hash: "#/today", label: "Today", icon: "\u2600", module: "./today.js" },
   { hash: "#/money", label: "Money", icon: "\u20B9", module: "./money.js" },
   { hash: "#/goals", label: "Goals", icon: "\u{1F3AF}", module: "./goals.js" },
   { hash: "#/tasks", label: "Tasks", icon: "\u2705", module: "./tasks.js" },
