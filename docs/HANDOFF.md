@@ -43,7 +43,7 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 ```
 
 ## Current status
-- **Branch:** `website-money` (PR #2, stacked on PR #1 `phase-0-core`). **Website MVP done 2026-12-13**: Today, Money, Bills/IOUs, Invest, Gym, Health, Goals, Tasks/Notes/Reading, daily backups, Windows autostart. 64 core + 15 server tests.
+- **Branch:** `website-money` (PR #2, stacked on PR #1 `phase-0-core`). **Website MVP done 2026-12-13**: Today, Money, Bills/IOUs, Invest, Gym, Health, Goals, Tasks/Notes/Reading, daily backups, Windows autostart. 61 core + 15 server tests.
 - **Install/update on Windows:** `powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1` (release build to `%LOCALAPPDATA%\LifeDash\lifedash-server.exe`, scheduled task `LifeDash` at logon, hidden via `conhost --headless`). Re-run after `git pull`. UI is served from the repo's `app/ui` (path baked at build), so the repo must stay in place.
 - **Data:** `%APPDATA%\LifeDash\lifedash.db` + `lifedash.db.key`. Daily backup (hourly check) to `%APPDATA%\LifeDash\backups\lifedash-YYYY-MM-DD.db` + a key copy; keeps 14. Restore = copy a backup + key back as `lifedash.db`/`lifedash.db.key` with the server stopped.
 - **Windows (website) build needs Strawberry Perl** on PATH (vendored OpenSSL for SQLCipher); installed system-wide via winget. Git Bash's perl fails with `Can't locate Locale/Maketext/Simple.pm`.
@@ -69,6 +69,7 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 - `Store::backup_into` (VACUUM INTO, stays encrypted); server `daily_backup` + `spawn_backups` thread (own connection).
 - Verified in a browser on a scratch DB: all 8 pages render with no errors; quick add `Food(198) + Travel(80)` → Today shows ₹278 spent; a ₹199 bill shows on Today, in Coming up and on the calendar.
 - **Known gaps:** opening balances default 0 (owner must enter real ones in Money → setup); no NAV/XIRR (manual values only); task monthly repeat drifts after month-end clamp (Jan 31→Feb 28→28); completing a repeating task can't be undone cleanly; note edit uses `prompt()`; no goal edit; no IOU entry edit/delete UI; no Health Connect import; Google Calendar sync and the Android app come after MVP.
+- **2026-12-13 health trimmed to weight only** (owner: "too much"). Sleep/water/steps/mood/targets removed from core, API and UI; old `health_log` columns and `health_target` table are left in the DB unused (additive-migration rule). Weigh-in reminder on Today when the last weight is over 7 days old.
 ### 2026-12-13 (foundation for parallel modules)
 - Removed password/lock screen/session cookie; key file `<db>.key` (CSPRNG via `getrandom`, create-new). DB exists but key missing: server refuses to start (never makes a fresh DB over data). Store opened once at startup in `Arc<Mutex<Store>>`.
 - Removed Google Sheet importer (`sheet.rs`, `/api/import/sheet`, `calamine`). Owner starts fresh from 2027; no 2026 per-entry import (may add 2026 totals as manual summary entries). `Source::Sheet` stays only so old rows parse.
