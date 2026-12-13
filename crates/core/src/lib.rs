@@ -1,8 +1,12 @@
 //! LifeDash core: domain logic shared by the desktop and Android apps.
 
 pub mod entry;
+pub mod goals;
 pub mod keyfile;
 pub mod ledger;
 pub mod money;
+pub mod notes;
+pub mod reading;
 pub mod reconcile;
 pub mod store;
+pub mod tasks;
