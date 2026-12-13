@@ -30,7 +30,10 @@ macro_rules! txn_params {
 
 // Migrations are additive-only and never edited after release: to change the schema, append a
 // new file. `PRAGMA user_version` = number of migrations applied, so order here is the version.
-static MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_txn.sql")];
+static MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_txn.sql"),
+    include_str!("../migrations/0005_gym_health.sql"),
+];
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -390,12 +393,16 @@ mod tests {
             .unwrap();
         let mut conn = Connection::open(&path).unwrap();
         conn.pragma_update(None, "key", "pw").unwrap();
-        let next = [MIGRATIONS[0], "CREATE TABLE extra (x INTEGER);"];
+        let mut next = MIGRATIONS.to_vec();
+        next.push("CREATE TABLE extra (x INTEGER);");
         migrate(&mut conn, &path, &next).unwrap();
         let baks: Vec<_> = std::fs::read_dir(dir.path())
             .unwrap()
             .map(|e| e.unwrap().path())
-            .filter(|p| p.to_string_lossy().contains(".bak-v1-"))
+            .filter(|p| {
+                p.to_string_lossy()
+                    .contains(&format!(".bak-v{}-", MIGRATIONS.len()))
+            })
             .collect();
         assert_eq!(baks.len(), 1);
         let bytes = std::fs::read(&baks[0]).unwrap();
@@ -403,7 +410,7 @@ mod tests {
         let v: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(v, 2);
+        assert_eq!(v as usize, MIGRATIONS.len() + 1);
     }
 
     #[test]
@@ -430,10 +437,7 @@ mod tests {
         drop(conn);
         assert!(matches!(
             Store::open(&path, "pw"),
-            Err(StoreError::TooNew {
-                found: 99,
-                supported: 1
-            })
+            Err(StoreError::TooNew { found: 99, .. })
         ));
     }
 }

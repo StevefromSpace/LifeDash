@@ -2,6 +2,8 @@
 // exporting `render(viewEl)`. The first entry is the default page.
 const ROUTES = [
   { hash: "#/money", label: "Money", icon: "\u20B9", module: "./money.js" },
+  { hash: "#/gym", label: "Gym", icon: "\u{1F3CB}", module: "./gym.js" },
+  { hash: "#/health", label: "Health", icon: "\u2764", module: "./health.js" },
 ];
 
 const view = document.getElementById("view");

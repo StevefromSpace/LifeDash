@@ -101,3 +101,19 @@ main:focus { outline: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+/* module: gym (also used by health + charts) */
+.row { display: flex; flex-wrap: wrap; gap: var(--s1); align-items: end; }
+.field { display: grid; gap: 2px; font-size: 0.875rem; }
+.gym-card h3 { font-size: 1rem; margin: var(--s1) 0 0; }
+.ex-block { display: grid; gap: var(--s1); padding: var(--s1) 0; border-top: 1px solid var(--border); }
+.set-rows { display: grid; gap: 4px; }
+.set-row { display: flex; gap: var(--s1); align-items: center; }
+.set-row input { width: 5.5rem; }
+.plan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--s1); }
+.chart { width: 100%; max-width: 480px; height: auto; }
+.chart-text { fill: var(--muted); font-size: 9px; }
+.chart-line { stroke: var(--accent); stroke-width: 2; }
+.chart-dot { fill: var(--accent); }
+.chart-bar { fill: var(--accent); }
+.chart-target { stroke: var(--muted); stroke-dasharray: 4 3; }
