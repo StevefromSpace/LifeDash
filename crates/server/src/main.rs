@@ -1,8 +1,13 @@
 //! LifeDash desktop: a local website served to the browser on this machine only.
 
+mod api;
+
 use axum::{
     Router,
-    http::{HeaderValue, header},
+    extract::Request,
+    http::{HeaderValue, StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
 };
 use std::{net::SocketAddr, path::PathBuf};
 use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer};
@@ -19,9 +24,38 @@ fn ui_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../app/ui")))
 }
 
-fn app(ui: PathBuf) -> Router {
-    Router::new()
+/// Encrypted DB: `LIFEDASH_DB` env var, else `%APPDATA%/LifeDash/lifedash.db`.
+fn db_path() -> PathBuf {
+    std::env::var_os("LIFEDASH_DB")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            std::env::var_os("APPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join("LifeDash")
+                .join("lifedash.db")
+        })
+}
+
+/// Blocks DNS-rebinding: a hostile page can't reach us through its own domain name.
+async fn local_host_only(req: Request, next: Next) -> Response {
+    let host = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or("");
+    let name = host.rsplit_once(':').map_or(host, |(n, _)| n);
+    if name == "127.0.0.1" || name == "localhost" {
+        next.run(req).await
+    } else {
+        (StatusCode::MISDIRECTED_REQUEST, "bad host").into_response()
+    }
+}
+
+fn app(ui: PathBuf, state: api::AppState) -> Router {
+    api::routes(state)
         .fallback_service(ServeDir::new(ui))
+        .layer(middleware::from_fn(local_host_only))
         .layer(SetResponseHeaderLayer::overriding(
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static(CSP),
@@ -34,14 +68,19 @@ fn app(ui: PathBuf) -> Router {
             header::X_FRAME_OPTIONS,
             HeaderValue::from_static("DENY"),
         ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store"),
+        ))
 }
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
     let addr = SocketAddr::from(ADDR);
+    let db = db_path();
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    println!("LifeDash running at http://{addr}");
-    axum::serve(listener, app(ui_dir())).await
+    println!("LifeDash running at http://{addr} (data: {})", db.display());
+    axum::serve(listener, app(ui_dir(), api::AppState::new(db))).await
 }
 
 #[cfg(test)]
@@ -50,12 +89,23 @@ mod tests {
     use axum::{body::Body, http::Request};
     use tower::ServiceExt;
 
+    fn test_app() -> (tempfile::TempDir, Router) {
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(ui_dir(), api::AppState::new(dir.path().join("t.db")));
+        (dir, app)
+    }
+
+    fn get(uri: &str, host: &str) -> Request<Body> {
+        Request::get(uri)
+            .header(header::HOST, host)
+            .body(Body::empty())
+            .unwrap()
+    }
+
     #[tokio::test]
     async fn serves_index_with_security_headers() {
-        let res = app(ui_dir())
-            .oneshot(Request::get("/").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
+        let (_d, app) = test_app();
+        let res = app.oneshot(get("/", "127.0.0.1:3000")).await.unwrap();
         assert_eq!(res.status(), 200);
         assert_eq!(res.headers()[header::CONTENT_SECURITY_POLICY], CSP);
         assert_eq!(res.headers()[header::X_FRAME_OPTIONS], "DENY");
@@ -63,14 +113,20 @@ mod tests {
 
     #[tokio::test]
     async fn rejects_path_traversal() {
-        let res = app(ui_dir())
-            .oneshot(
-                Request::get("/../../Cargo.toml")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
+        let (_d, app) = test_app();
+        let res = app
+            .oneshot(get("/../../Cargo.toml", "localhost:3000"))
             .await
             .unwrap();
         assert_ne!(res.status(), 200);
+    }
+
+    #[tokio::test]
+    async fn rejects_foreign_host() {
+        let (_d, app) = test_app();
+        for host in ["evil.example:3000", "127.0.0.1.evil.example", ""] {
+            let res = app.clone().oneshot(get("/api/status", host)).await.unwrap();
+            assert_eq!(res.status(), StatusCode::MISDIRECTED_REQUEST, "{host}");
+        }
     }
 }

@@ -55,14 +55,18 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 ## Next steps
 1. ~~Android workflow green + APK on phone~~ (done 2026-12-13). Debug package id is `com.lifedash.app.debug`; launch: `adb shell am start -n com.lifedash.app.debug/com.lifedash.app.MainActivity`. `adb` is at `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe` (not on PATH).
 2. CI is green on PR #1: merge it (owner's call).
-2b. Bug: Android header overlaps the status bar; add safe-area padding (`env(safe-area-inset-top)` + `viewport-fit=cover`) in `app/ui`.
-3. Login (password + session cookie, argon2) for the website; it unlocks the store. PIN lock on Android.
-4. Serve real data: JSON API in `crates/server`, Tauri commands on Android; replace demo data in `app/ui/app.js`.
+2b. ~~Android safe-area bug~~ (fixed in CSS, 2026-12-13; not yet re-checked on phone).
+3. ~~Website login~~ done: the password IS the SQLCipher key (no separate hash); session cookie `sid` HttpOnly SameSite=Strict; writes need header `x-lifedash` (CSRF); Host must be 127.0.0.1/localhost (anti DNS-rebinding). PIN lock on Android still to do.
+4. ~~JSON API + real data on website~~ done (`crates/server/src/api.rs`). Android has no backend yet: `app/ui` now calls `/api/*`, so the APK shows a failing lock screen until Tauri commands or an embedded server exist. **Owner decided (2026-12-13): website first, app later.**
+4b. Website next: categories as a table + aliases (merge typo variants), monthly recurring/subscriptions view, investments view (currently Investment rows count in "Spent"), yearly summary like the sheet's Total tab, edit an entry, fix-up screen for `needs_review` rows.
 5. Autostart the server on Windows login.
 6. Bank parsers once samples arrive.
 7. Sync per `docs/sync-design.md` (laptop server is a sync peer). Open points: `reconcile` must be order-independent, and a new migration is needed (`user_hlc`, `extra_json`, `sync_*`).
 
 ## Log
+### 2026-12-13 (website)
+- Branch `website-money`: core `entry.rs` (quick-add parser `Food(198) + Travel(40)`), `sheet.rs` (importer for the owner's yearly Google Sheet .xlsx: month tabs, Monthly, Investment, Income; ids deterministic so re-import adds 0), `Store::delete_txn` (soft delete). Server API + lock screen + money page.
+- Verified with the real 2026 sheet: 665 rows, re-import adds 0; income 1,49,596 matches sheet; debits 1,60,268 = spend 1,27,333 + monthly 13,786 + SIP 19,000 + Dec `YT(149)` the sheet's own total missed. 8 rows flagged needs_review (typos, and April monthly 2690 vs parts 2691).
 ### 2026-12-13
 - APK built on GitHub (run 49010911293), installed and opened on Galaxy A16: Today screen renders (demo data). Status-bar overlap noted.
 - Owner is a student; plan must evolve with life phases (see Owner context).

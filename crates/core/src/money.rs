@@ -10,6 +10,10 @@ pub enum Direction {
 pub enum Source {
     Sms,
     Statement,
+    /// Typed in by the owner (quick entry).
+    Manual,
+    /// Imported from the owner's old Google Sheets.
+    Sheet,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

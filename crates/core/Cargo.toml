@@ -6,6 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+calamine = "0.34"
 jiff = "1.1.1"
 rusqlite = { version = "0.44.0", features = ["bundled-sqlcipher-vendored-openssl"] }
 thiserror = "2.0.21"

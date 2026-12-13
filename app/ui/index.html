@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <title>LifeDash</title>
   <link rel="stylesheet" href="style.css">
@@ -11,60 +11,77 @@
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
 
-  <nav class="nav" aria-label="Primary">
-    <ul class="nav-list">
-      <li><a class="nav-link" href="#today" aria-current="page"><span class="nav-icon" aria-hidden="true">&#8962;</span><span>Today</span></a></li>
-      <li><a class="nav-link" href="#money"><span class="nav-icon" aria-hidden="true">&#8377;</span><span>Money</span></a></li>
-      <li><a class="nav-link" href="#gym"><span class="nav-icon" aria-hidden="true">&#9889;</span><span>Gym</span></a></li>
-      <li><a class="nav-link" href="#goals"><span class="nav-icon" aria-hidden="true">&#9873;</span><span>Goals</span></a></li>
-      <li><a class="nav-link" href="#more"><span class="nav-icon" aria-hidden="true">&#8943;</span><span>More</span></a></li>
-    </ul>
-  </nav>
+  <section id="lock" class="lock" hidden aria-labelledby="lock-title">
+    <form id="lock-form" class="card lock-card">
+      <h1 id="lock-title" class="brand">LifeDash</h1>
+      <p class="muted" id="lock-hint">Enter your password to unlock.</p>
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" minlength="8" required>
+      <p class="error" id="lock-error" role="alert"></p>
+      <button class="btn" type="submit">Unlock</button>
+    </form>
+  </section>
 
-  <div class="shell">
-    <header class="topbar">
-      <h1 class="brand">LifeDash</h1>
-      <time class="today-date" id="today-date"></time>
-      <button class="icon-btn" type="button" aria-label="Notifications">
-        <span aria-hidden="true">&#9830;</span>
-      </button>
-    </header>
+  <div id="app" hidden>
+    <nav class="nav" aria-label="Primary">
+      <ul class="nav-list">
+        <li><a class="nav-link" href="#main" aria-current="page"><span class="nav-icon" aria-hidden="true">&#8377;</span><span>Money</span></a></li>
+        <li><button class="nav-link" type="button" id="lock-btn"><span class="nav-icon" aria-hidden="true">&#128274;</span><span>Lock</span></button></li>
+      </ul>
+    </nav>
 
-    <main id="main" class="grid">
-      <section class="card card-spend" aria-labelledby="spend-title">
-        <h2 id="spend-title">Today's spend</h2>
-        <p class="big-number" id="spend-today"></p>
-        <h3 class="sub-title">Budget left this month</h3>
-        <p class="muted" id="budget-left"></p>
-        <progress id="budget-bar" max="100" value="0" aria-label="Budget used this month"></progress>
-      </section>
+    <div class="shell">
+      <header class="topbar">
+        <h1 class="brand">LifeDash</h1>
+        <label class="month-pick">
+          <span class="visually-hidden">Month</span>
+          <input type="month" id="month">
+        </label>
+      </header>
 
-      <section class="card" aria-labelledby="bills-title">
-        <h2 id="bills-title">Bills due soon</h2>
-        <ul class="list" id="bills"></ul>
-      </section>
+      <main id="main" class="grid">
+        <section class="card card-spend" aria-labelledby="spend-title">
+          <h2 id="spend-title">Spent this month</h2>
+          <p class="big-number" id="spend-month"></p>
+          <p class="muted"><span id="spend-today"></span> today · <span id="income-month"></span> in</p>
+        </section>
 
-      <section class="card" aria-labelledby="workout-title">
-        <h2 id="workout-title">Workout today</h2>
-        <p class="workout-name" id="workout-name"></p>
-        <p class="muted" id="workout-detail"></p>
-      </section>
+        <section class="card" aria-labelledby="add-title">
+          <h2 id="add-title">Quick add</h2>
+          <form id="entry-form" class="stack">
+            <label for="entry-text">What did you spend?</label>
+            <input id="entry-text" placeholder="Food(198) + Travel(40)" autocomplete="off" required>
+            <label for="entry-date">Date</label>
+            <input id="entry-date" type="date" required>
+            <p class="error" id="entry-error" role="alert"></p>
+            <button class="btn" type="submit">Add</button>
+          </form>
+        </section>
 
-      <section class="card" aria-labelledby="goals-title">
-        <h2 id="goals-title">Goals progress</h2>
-        <ul class="list" id="goals"></ul>
-      </section>
+        <section class="card" aria-labelledby="cat-title">
+          <h2 id="cat-title">By category</h2>
+          <ul class="list" id="categories"></ul>
+        </section>
 
-      <section class="card" aria-labelledby="events-title">
-        <h2 id="events-title">Upcoming events</h2>
-        <ul class="list" id="events"></ul>
-      </section>
+        <section class="card card-wide" aria-labelledby="txn-title">
+          <h2 id="txn-title">Entries</h2>
+          <p class="muted" id="review-note" hidden></p>
+          <ul class="list" id="txns"></ul>
+        </section>
 
-      <section class="card" aria-labelledby="quick-title">
-        <h2 id="quick-title">Quick add</h2>
-        <button class="btn" type="button">Add entry</button>
-      </section>
-    </main>
+        <section class="card" aria-labelledby="import-title">
+          <h2 id="import-title">Import Google Sheet</h2>
+          <form id="import-form" class="stack">
+            <label for="import-file">Yearly expense sheet (.xlsx)</label>
+            <input id="import-file" type="file" accept=".xlsx" required>
+            <label for="import-year">Year</label>
+            <input id="import-year" type="number" min="2000" max="2100" required>
+            <p class="muted" id="import-result" role="status"></p>
+            <button class="btn" type="submit">Import</button>
+          </form>
+        </section>
+      </main>
+    </div>
   </div>
 </body>
 </html>

@@ -1,109 +1,168 @@
-// Placeholder data. Amounts are integer paise. Replace with Tauri invoke calls later.
-const demo = {
-  spendTodayPaise: 124550,
-  budget: { limitPaise: 5000000, spentPaise: 3420000 },
-  bills: [
-    { name: "Electricity", duePaise: 185000, due: "Dec 14" },
-    { name: "Internet", duePaise: 89900, due: "Dec 16" },
-    { name: "Credit card", duePaise: 642000, due: "Dec 20" },
-  ],
-  workout: { name: "Upper body strength", detail: "Push day, 45 min, not started" },
-  goals: [
-    { name: "Emergency fund", pct: 62 },
-    { name: "Goa trip", pct: 35 },
-    { name: "Read 12 books", pct: 50 },
-  ],
-  events: [
-    { time: "10:00", title: "Standup" },
-    { time: "13:00", title: "Dentist" },
-    { time: "18:30", title: "Dinner with family" },
-  ],
-};
-
-const PAISE_PER_RUPEE = 100;
-const PERCENT = 100;
-const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
-const formatPaise = (paise) => inr.format(paise / PAISE_PER_RUPEE);
-
-export function loadToday() {
-  return demo;
-}
+// LifeDash web UI. Talks to the local Rust server's JSON API (crates/server/src/api.rs).
+// All text goes through textContent, never innerHTML.
 
 const $ = (id) => document.getElementById(id);
+const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 });
+const money = (paise) => inr.format(paise / 100);
+const isoDay = (d) => d.toLocaleDateString("en-CA"); // YYYY-MM-DD in local time
 
-function item(text, valueText) {
-  const li = document.createElement("li");
-  const name = document.createElement("span");
-  name.textContent = text;
-  const value = document.createElement("span");
-  value.textContent = valueText;
-  li.append(name, value);
-  return li;
-}
-
-function renderBudget({ limitPaise, spentPaise }) {
-  const leftPaise = limitPaise - spentPaise;
-  const usedPct = Math.min(PERCENT, Math.round((spentPaise / limitPaise) * PERCENT));
-  $("budget-left").textContent = `${formatPaise(leftPaise)} of ${formatPaise(limitPaise)} left`;
-  const bar = $("budget-bar");
-  bar.value = usedPct;
-  bar.setAttribute("aria-valuetext", `${usedPct}% used`);
-}
-
-function renderBills(bills) {
-  const list = $("bills");
-  for (const bill of bills) {
-    const li = item(`${bill.name} (${bill.due})`, formatPaise(bill.duePaise));
-    li.classList.add("due-soon");
-    list.append(li);
+async function api(path, { method = "GET", json, body } = {}) {
+  const headers = method === "GET" ? {} : { "x-lifedash": "1" };
+  if (json !== undefined) {
+    headers["content-type"] = "application/json";
+    body = JSON.stringify(json);
   }
+  const res = await fetch(path, { method, headers, body, credentials: "same-origin" });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && path !== "/api/unlock") showLock();
+  if (!res.ok) throw new Error(data.error || `request failed (${res.status})`);
+  return data;
 }
 
-function renderGoals(goals) {
-  const list = $("goals");
-  for (const goal of goals) {
-    const li = document.createElement("li");
-    li.className = "bar";
-    const label = document.createElement("span");
-    label.textContent = `${goal.name} ${goal.pct}%`;
-    const bar = document.createElement("progress");
-    bar.max = PERCENT;
-    bar.value = goal.pct;
-    bar.setAttribute("aria-label", goal.name);
-    li.append(label, bar);
-    list.append(li);
+async function showLock() {
+  $("app").hidden = true;
+  $("lock").hidden = false;
+  const s = await api("/api/status").catch(() => ({ exists: true }));
+  $("lock-hint").textContent = s.exists
+    ? "Enter your password to unlock."
+    : "First time: choose a password (8+ characters). It encrypts your data and can't be recovered, so write it down.";
+  $("password").autocomplete = s.exists ? "current-password" : "new-password";
+  $("password").focus();
+}
+
+function showApp() {
+  $("lock").hidden = true;
+  $("app").hidden = false;
+  load();
+}
+
+function monthRange() {
+  const [y, m] = $("month").value.split("-").map(Number);
+  const last = new Date(y, m, 0).getDate();
+  const mm = String(m).padStart(2, "0");
+  return { from: `${y}-${mm}-01`, to: `${y}-${mm}-${last}` };
+}
+
+function li(left, right, cls) {
+  const el = document.createElement("li");
+  if (cls) el.className = cls;
+  const a = document.createElement("span");
+  a.textContent = left;
+  const b = document.createElement("span");
+  b.textContent = right;
+  el.append(a, b);
+  return el;
+}
+
+async function load() {
+  const { from, to } = monthRange();
+  const txns = await api(`/api/txns?from=${from}&to=${to}`);
+  const today = isoDay(new Date());
+  const spend = txns.filter((t) => !t.credit);
+  const sum = (xs) => xs.reduce((s, t) => s + t.amount_minor, 0);
+
+  $("spend-month").textContent = money(sum(spend));
+  $("spend-today").textContent = money(sum(spend.filter((t) => t.date === today)));
+  $("income-month").textContent = money(sum(txns.filter((t) => t.credit)));
+
+  const byCat = new Map();
+  for (const t of spend) {
+    const c = t.category || "Needs review";
+    byCat.set(c, (byCat.get(c) || 0) + t.amount_minor);
   }
-}
+  const cats = [...byCat].sort((a, b) => b[1] - a[1]);
+  const total = sum(spend) || 1;
+  $("categories").replaceChildren(
+    ...(cats.length
+      ? cats.map(([c, v]) => {
+          const el = li(c, money(v));
+          const bar = document.createElement("progress");
+          bar.className = "bar";
+          bar.max = total;
+          bar.value = v;
+          bar.setAttribute("aria-label", `${c} share of spending`);
+          el.append(bar);
+          return el;
+        })
+      : [li("Nothing yet", "")]),
+  );
 
-function renderEvents(events) {
-  const list = $("events");
-  for (const event of events) {
-    list.append(item(event.title, event.time));
-  }
-}
+  const review = txns.filter((t) => t.status === "needs_review").length;
+  $("review-note").hidden = review === 0;
+  $("review-note").textContent = `${review} entr${review === 1 ? "y needs" : "ies need"} a check (the amounts didn't add up).`;
 
-function render(data) {
-  $("spend-today").textContent = formatPaise(data.spendTodayPaise);
-  renderBudget(data.budget);
-  renderBills(data.bills);
-  $("workout-name").textContent = data.workout.name;
-  $("workout-detail").textContent = data.workout.detail;
-  renderGoals(data.goals);
-  renderEvents(data.events);
-}
-
-function showDate() {
-  $("today-date").textContent = new Date().toLocaleDateString("en-IN", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
+  $("txns").replaceChildren(
+    ...(txns.length
+      ? [...txns].reverse().map((t) => {
+          const label = `${t.date.slice(8)} · ${t.category || "?"} · ${t.narration}`;
+          const el = li(label, `${t.credit ? "+" : "−"}${money(t.amount_minor)}`, t.status === "needs_review" ? "due-soon" : "");
+          const del = document.createElement("button");
+          del.type = "button";
+          del.className = "link-btn";
+          del.textContent = "Delete";
+          del.setAttribute("aria-label", `Delete ${label}`);
+          del.onclick = async () => {
+            if (!confirm(`Delete "${label}"?`)) return;
+            await api(`/api/txns/${encodeURIComponent(t.id)}/delete`, { method: "POST", json: {} });
+            load();
+          };
+          el.append(del);
+          return el;
+        })
+      : [li("No entries this month", "")]),
+  );
 }
 
 function init() {
-  showDate();
-  render(loadToday());
+  const now = new Date();
+  $("month").value = isoDay(now).slice(0, 7);
+  $("entry-date").value = isoDay(now);
+  $("import-year").value = now.getFullYear();
+  $("month").onchange = load;
+
+  $("lock-form").onsubmit = async (e) => {
+    e.preventDefault();
+    $("lock-error").textContent = "";
+    try {
+      await api("/api/unlock", { method: "POST", json: { password: $("password").value } });
+      $("password").value = "";
+      showApp();
+    } catch (err) {
+      $("lock-error").textContent = err.message;
+    }
+  };
+
+  $("lock-btn").onclick = async () => {
+    await api("/api/lock", { method: "POST", json: {} }).catch(() => {});
+    showLock();
+  };
+
+  $("entry-form").onsubmit = async (e) => {
+    e.preventDefault();
+    $("entry-error").textContent = "";
+    try {
+      await api("/api/entry", { method: "POST", json: { date: $("entry-date").value, text: $("entry-text").value } });
+      $("entry-text").value = "";
+      load();
+    } catch (err) {
+      $("entry-error").textContent = err.message;
+    }
+  };
+
+  $("import-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const out = $("import-result");
+    out.textContent = "Importing…";
+    try {
+      const r = await api(`/api/import/sheet?year=${$("import-year").value}`, { method: "POST", body: $("import-file").files[0] });
+      out.textContent = `Read ${r.read} rows, added ${r.added} new, ${r.needs_review} to check.`;
+      load();
+    } catch (err) {
+      out.textContent = err.message;
+    }
+  };
+
+  api("/api/status").then((s) => (s.unlocked ? showApp() : showLock())).catch(showLock);
 }
 
 init();

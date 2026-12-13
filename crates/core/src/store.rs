@@ -96,6 +96,44 @@ impl Store {
         Ok(tx.commit()?)
     }
 
+    /// Insert rows whose id is new; existing ids (and any edits made to them) are kept.
+    /// Returns how many were added, so re-importing the same file reports 0.
+    pub fn insert_new(&mut self, txns: &[Txn]) -> Result<usize, StoreError> {
+        let tx = self.conn.transaction()?;
+        let mut added = 0;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT OR IGNORE INTO txn (id, account, date, amount_minor, currency, direction, \
+                 source, status, narration, rrn, category, notes, line_key) \
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+            )?;
+            for t in txns {
+                added += stmt.execute(txn_params!(t))?;
+            }
+        }
+        tx.commit()?;
+        Ok(added)
+    }
+
+    /// Live txns of every account with `from <= date <= to`, oldest first.
+    pub fn list_between(&self, from: Date, to: Date) -> Result<Vec<Txn>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, account, date, amount_minor, currency, direction, source, status, \
+             narration, rrn, category, notes, line_key FROM txn \
+             WHERE date BETWEEN ?1 AND ?2 AND deleted = 0 ORDER BY date, id",
+        )?;
+        let rows = stmt.query_map([from.to_string(), to.to_string()], |r| Ok(read_txn(r)))?;
+        rows.map(|r| r?).collect()
+    }
+
+    /// Soft delete (row kept as a tombstone for sync). Returns false if no live row had that id.
+    pub fn delete_txn(&self, id: &str) -> Result<bool, StoreError> {
+        Ok(self.conn.execute(
+            "UPDATE txn SET deleted = 1 WHERE id = ?1 AND deleted = 0",
+            [id],
+        )? == 1)
+    }
+
     /// Live (not soft-deleted) txns of an account, oldest first.
     pub fn list_txns(&self, account: &str) -> Result<Vec<Txn>, StoreError> {
         let mut stmt = self.conn.prepare(
@@ -148,6 +186,8 @@ fn source_str(s: Source) -> &'static str {
     match s {
         Source::Sms => "sms",
         Source::Statement => "statement",
+        Source::Manual => "manual",
+        Source::Sheet => "sheet",
     }
 }
 
@@ -155,6 +195,8 @@ fn parse_source(s: &str) -> Result<Source, StoreError> {
     match s {
         "sms" => Ok(Source::Sms),
         "statement" => Ok(Source::Statement),
+        "manual" => Ok(Source::Manual),
+        "sheet" => Ok(Source::Sheet),
         _ => Err(StoreError::Corrupt(format!("source {s}"))),
     }
 }
@@ -247,6 +289,52 @@ mod tests {
         let got = s.list_txns("SBI-1234").unwrap();
         assert_eq!(got.len(), 2);
         assert_eq!(got[0], t);
+    }
+
+    #[test]
+    fn insert_new_is_idempotent_and_keeps_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("t.db"), "pw").unwrap();
+        assert_eq!(s.insert_new(&[txn("a"), txn("b")]).unwrap(), 2);
+        let mut edited = txn("a");
+        edited.category = Some("Food".into());
+        s.upsert_many(std::slice::from_ref(&edited)).unwrap();
+        assert_eq!(s.insert_new(&[txn("a"), txn("b")]).unwrap(), 0);
+        assert_eq!(s.list_txns("SBI-1234").unwrap()[0], edited);
+    }
+
+    #[test]
+    fn delete_hides_row_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(&dir.path().join("t.db"), "pw").unwrap();
+        s.insert_txn(&txn("a")).unwrap();
+        assert!(s.delete_txn("a").unwrap());
+        assert!(!s.delete_txn("a").unwrap());
+        assert!(s.list_txns("SBI-1234").unwrap().is_empty());
+    }
+
+    #[test]
+    fn list_between_is_inclusive_across_accounts() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(&dir.path().join("t.db"), "pw").unwrap();
+        let mut other = txn("b");
+        other.account = "BOB".into();
+        other.date = jiff::civil::date(2026, 11, 30);
+        s.insert_txn(&txn("a")).unwrap();
+        s.insert_txn(&other).unwrap();
+        let d = jiff::civil::date;
+        assert_eq!(
+            s.list_between(d(2026, 11, 5), d(2026, 11, 30))
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(
+            s.list_between(d(2026, 11, 6), d(2026, 11, 29))
+                .unwrap()
+                .len(),
+            0
+        );
     }
 
     #[test]
