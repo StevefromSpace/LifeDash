@@ -58,12 +58,15 @@ async function load() {
   const { from, to } = monthRange();
   const txns = await api(`/api/txns?from=${from}&to=${to}`);
   const today = isoDay(new Date());
-  const spend = txns.filter((t) => !t.credit);
+  // Investments are savings, not spending; shown separately like the sheet's Investment tab.
+  const invest = txns.filter((t) => !t.credit && t.category === "Investment");
+  const spend = txns.filter((t) => !t.credit && t.category !== "Investment");
   const sum = (xs) => xs.reduce((s, t) => s + t.amount_minor, 0);
 
   $("spend-month").textContent = money(sum(spend));
   $("spend-today").textContent = money(sum(spend.filter((t) => t.date === today)));
   $("income-month").textContent = money(sum(txns.filter((t) => t.credit)));
+  $("invest-month").textContent = money(sum(invest));
 
   const byCat = new Map();
   for (const t of spend) {
@@ -94,8 +97,10 @@ async function load() {
   $("txns").replaceChildren(
     ...(txns.length
       ? [...txns].reverse().map((t) => {
-          const label = `${t.date.slice(8)} · ${t.category || "?"} · ${t.narration}`;
-          const el = li(label, `${t.credit ? "+" : "−"}${money(t.amount_minor)}`, t.status === "needs_review" ? "due-soon" : "");
+          const review = t.status === "needs_review";
+          const label = `${t.date.slice(8)} · ${t.category || "Needs review"}`;
+          const el = li(label, `${t.credit ? "+" : "−"}${money(t.amount_minor)}`, review ? "due-soon" : "");
+          el.lastChild.className = "amt";
           const del = document.createElement("button");
           del.type = "button";
           del.className = "link-btn";
@@ -107,6 +112,12 @@ async function load() {
             load();
           };
           el.append(del);
+          if (review) {
+            const note = document.createElement("span");
+            note.className = "note";
+            note.textContent = `From sheet: ${t.narration}`;
+            el.append(note);
+          }
           return el;
         })
       : [li("No entries this month", "")]),
