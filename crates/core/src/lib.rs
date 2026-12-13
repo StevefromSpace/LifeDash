@@ -2,6 +2,7 @@
 
 pub mod entry;
 pub mod keyfile;
+pub mod ledger;
 pub mod money;
 pub mod reconcile;
 pub mod store;

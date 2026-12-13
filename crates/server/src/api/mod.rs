@@ -3,6 +3,7 @@
 //! There is no login: the server only listens on localhost (Host check in main.rs) and every
 //! write needs the `x-lifedash` header (CSRF).
 
+mod ledger;
 mod money;
 
 use std::sync::{Arc, Mutex};
@@ -89,6 +90,7 @@ pub async fn with_store<T: Serialize + Send + 'static>(
 pub fn routes(state: AppState) -> Router {
     Router::new()
         .merge(money::routes())
+        .merge(ledger::routes())
         // .merge(bills::routes())  <- one line per module
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(middleware::from_fn(csrf))
