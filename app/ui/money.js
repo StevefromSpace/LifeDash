@@ -1,5 +1,12 @@
-// Money page. Server endpoints: crates/server/src/api/money.rs.
+// Money page. Server endpoints: crates/server/src/api/money.rs and api/ledger.rs.
 import { $, api, money, isoDay } from "./api.js";
+import { h, field, select, guarded, rupees } from "./money-ui.js";
+import { renderSetup } from "./money-setup.js";
+import { renderYear } from "./money-year.js";
+
+const SIDE_INCOME = "Side income";
+const ACCOUNT_KEY = "lifedash.money.account";
+const WARN_RATIO = 0.9;
 
 const TEMPLATE = `
 <header class="topbar">
@@ -13,61 +20,190 @@ const TEMPLATE = `
   <section class="card card-spend" aria-labelledby="spend-title">
     <h2 id="spend-title">Spent this month</h2>
     <p class="big-number" id="spend-month"></p>
-    <p class="muted"><span id="spend-today"></span> today · <span id="income-month"></span> in · <span id="invest-month"></span> invested</p>
+    <p class="muted"><span id="spend-today"></span> today · <span id="income-month"></span> in (<span id="own-month"></span> own earnings) · <span id="invest-month"></span> invested</p>
   </section>
   <section class="card" aria-labelledby="add-title">
     <h2 id="add-title">Quick add</h2>
     <form id="entry-form" class="stack">
       <label for="entry-text">What did you spend?</label>
-      <input id="entry-text" placeholder="Food(198) + Travel(40)" autocomplete="off" required>
+      <input id="entry-text" placeholder="Food(198) + Travel(40)" autocomplete="off" list="cat-names" required>
+      <datalist id="cat-names"></datalist>
+      <label for="entry-account">Account</label>
+      <select id="entry-account"></select>
+      <div id="source-row" hidden>
+        <label for="entry-source">Income source</label>
+        <select id="entry-source"></select>
+      </div>
       <label for="entry-date">Date</label>
       <input id="entry-date" type="date" required>
       <p class="error" id="entry-error" role="alert"></p>
       <button class="btn" type="submit">Add</button>
+      <p class="muted" id="unknown-note" hidden></p>
     </form>
+  </section>
+  <section class="card" aria-labelledby="bud-title">
+    <h2 id="bud-title">Budgets</h2>
+    <ul class="list" id="budgets"></ul>
   </section>
   <section class="card" aria-labelledby="cat-title">
     <h2 id="cat-title">By category</h2>
     <ul class="list" id="categories"></ul>
+  </section>
+  <section class="card" aria-labelledby="acc-title">
+    <h2 id="acc-title">Accounts</h2>
+    <ul class="list" id="accounts"></ul>
   </section>
   <section class="card card-wide" aria-labelledby="txn-title">
     <h2 id="txn-title">Entries</h2>
     <p class="muted" id="review-note" hidden></p>
     <ul class="list txn-list" id="txns"></ul>
   </section>
-</div>`;
+  <details class="card card-wide" id="year-box"><summary>Year summary</summary><div id="year-body"></div></details>
+  <details class="card card-wide" id="setup-box"><summary>Categories, accounts, transfers, budgets</summary><div id="setup-body"></div></details>
+</div>
+<dialog id="edit-dialog" aria-labelledby="edit-title"></dialog>`;
+
+let meta = { categories: [], accounts: [], sources: [] };
 
 function monthRange() {
   const [y, m] = $("month").value.split("-").map(Number);
   const last = new Date(y, m, 0).getDate();
   const mm = String(m).padStart(2, "0");
-  return { from: `${y}-${mm}-01`, to: `${y}-${mm}-${last}` };
+  return { from: `${y}-${mm}-01`, to: `${y}-${mm}-${String(last).padStart(2, "0")}` };
 }
 
 function li(left, right, cls) {
-  const el = document.createElement("li");
-  if (cls) el.className = cls;
-  const a = document.createElement("span");
-  a.textContent = left;
-  const b = document.createElement("span");
-  b.textContent = right;
-  el.append(a, b);
+  const el = h("li", { class: cls || null }, h("span", { text: left }), h("span", { text: right }));
   return el;
+}
+
+async function loadMeta() {
+  const [categories, accounts, sources] = await Promise.all([
+    api("/api/money/categories"),
+    api("/api/money/accounts"),
+    api("/api/money/income-sources"),
+  ]);
+  meta = { categories, accounts, sources };
+  const names = accounts.map((a) => a.name);
+  const sel = $("entry-account");
+  sel.replaceChildren(...names.map((n) => h("option", { value: n, text: n })));
+  const saved = localStorage.getItem(ACCOUNT_KEY);
+  sel.value = names.includes(saved) ? saved : names[0] || "";
+  $("entry-source").replaceChildren(...sources.map((n) => h("option", { value: n, text: n })));
+  $("cat-names").replaceChildren(...categories.map((c) => h("option", { value: c.name })));
+}
+
+/** Names typed in the entry that are neither categories nor aliases. */
+function unknownNames(text) {
+  const known = new Set(meta.categories.flatMap((c) => [c.name, ...c.aliases]).map((n) => n.toLowerCase()));
+  const names = [...text.matchAll(/(?:^|\+)\s*([^()+][^()]*?)\s*\(/g)].map((m) => m[1].trim());
+  return names.filter((n) => n && !known.has(n.toLowerCase()));
+}
+
+function editDialog(t) {
+  const dlg = $("edit-dialog");
+  const err = h("p", { class: "error", role: "alert" });
+  const date = field("ed-date", "Date", h("input", { type: "date", required: true }));
+  date.lastChild.value = t.date;
+  const amt = field("ed-amount", "Amount (rupees)", h("input", { inputmode: "decimal", required: true }));
+  amt.lastChild.value = rupees(t.amount_minor);
+  const cat = field("ed-cat", "Category", h("input", { list: "cat-names", required: true }));
+  cat.lastChild.value = t.category || "";
+  const names = meta.accounts.map((a) => a.name);
+  if (!names.includes(t.account)) names.push(t.account); // legacy account, e.g. "manual"
+  const acc = field("ed-account", "Account", select(names, t.account));
+  const src = field("ed-source", "Income source", select(meta.sources, t.income_source || meta.sources[0]));
+  const note = field("ed-note", "Note", h("input", { autocomplete: "off" }));
+  note.lastChild.value = t.notes || "";
+  const form = h(
+    "form",
+    { class: "stack", method: "dialog" },
+    h("h2", { id: "edit-title", text: "Edit entry" }),
+    date, amt, cat, acc, src, note, err,
+    h("div", { class: "row" },
+      h("button", { class: "btn", type: "submit", text: "Save" }),
+      h("button", { class: "btn btn-quiet", type: "button", text: "Cancel", onclick: () => dlg.close() })),
+  );
+  const syncSrc = () => (src.hidden = cat.lastChild.value.trim().toLowerCase() !== "income");
+  cat.lastChild.oninput = syncSrc;
+  syncSrc();
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    guarded(err, async () => {
+      await api(`/api/txns/${encodeURIComponent(t.id)}/update`, {
+        method: "POST",
+        json: {
+          date: date.lastChild.value,
+          amount: amt.lastChild.value,
+          category: cat.lastChild.value,
+          account: acc.lastChild.value,
+          note: note.lastChild.value,
+          income_source: src.hidden ? null : src.lastChild.value,
+        },
+      });
+      dlg.close();
+      load();
+    });
+  };
+  dlg.replaceChildren(form);
+  dlg.showModal();
+  date.lastChild.focus();
+}
+
+function txnRow(t) {
+  const label = `${t.date.slice(8)} · ${t.category || "Needs review"} · ${t.account}${t.income_source ? " · " + t.income_source : ""}`;
+  const el = li(label, `${t.credit ? "+" : "\u2212"}${money(t.amount_minor)}`, t.status === "needs_review" ? "due-soon" : "");
+  el.lastChild.className = "amt";
+  const edit = h("button", { type: "button", class: "link-btn", text: "Edit", "aria-label": `Edit ${label}`, onclick: () => editDialog(t) });
+  const del = h("button", {
+    type: "button", class: "link-btn", text: "Delete", "aria-label": `Delete ${label}`,
+    onclick: async () => {
+      if (!confirm(`Delete "${label}"?`)) return;
+      await api(`/api/txns/${encodeURIComponent(t.id)}/delete`, { method: "POST", json: {} });
+      load();
+    },
+  });
+  el.append(h("span", { class: "actions" }, edit, del));
+  if (t.notes) el.append(h("span", { class: "note", text: t.notes }));
+  return el;
+}
+
+function budgetRow(b) {
+  const over = b.spent_minor > b.budget_minor;
+  const warn = b.spent_minor > b.budget_minor * WARN_RATIO;
+  const bar = h("progress", { class: warn ? "bar bar-warn" : "bar", max: b.budget_minor, "aria-label": `${b.category} spent vs budget` });
+  bar.value = Math.min(b.spent_minor, b.budget_minor);
+  const state = over ? " (over budget)" : warn ? " (nearly used)" : "";
+  return h("li", { class: warn ? "due-soon" : null },
+    h("span", { text: b.category }),
+    h("span", { text: `${money(b.spent_minor)} of ${money(b.budget_minor)}${state}` }),
+    bar);
 }
 
 async function load() {
   const { from, to } = monthRange();
-  const txns = await api(`/api/txns?from=${from}&to=${to}`);
+  const [txns, budgets] = await Promise.all([
+    api(`/api/txns?from=${from}&to=${to}`),
+    api(`/api/money/budgets?month=${$("month").value}`),
+    // refresh balances after any write
+    api("/api/money/accounts").then((a) => (meta.accounts = a)),
+  ]);
   const today = isoDay(new Date());
-  // Investments are savings, not spending; shown separately.
-  const invest = txns.filter((t) => !t.credit && t.category === "Investment");
-  const spend = txns.filter((t) => !t.credit && t.category !== "Investment");
+  // Investments are savings, not spending. Transfers are not txns at all.
+  const isInvest = (t) => !t.credit && (t.category || "").toLowerCase() === "investment";
+  const invest = txns.filter(isInvest);
+  const spend = txns.filter((t) => !t.credit && !isInvest(t));
+  const incomes = txns.filter((t) => t.credit);
   const sum = (xs) => xs.reduce((s, t) => s + t.amount_minor, 0);
 
   $("spend-month").textContent = money(sum(spend));
   $("spend-today").textContent = money(sum(spend.filter((t) => t.date === today)));
-  $("income-month").textContent = money(sum(txns.filter((t) => t.credit)));
+  $("income-month").textContent = money(sum(incomes));
+  $("own-month").textContent = money(sum(incomes.filter((t) => t.income_source === SIDE_INCOME)));
   $("invest-month").textContent = money(sum(invest));
+
+  $("budgets").replaceChildren(...(budgets.length ? budgets.map(budgetRow) : [li("No budgets yet (set them under Categories, accounts...)", "")]));
+  $("accounts").replaceChildren(...meta.accounts.map((a) => li(`${a.name} (${a.kind})`, money(a.balance_minor))));
 
   const byCat = new Map();
   for (const t of spend) {
@@ -80,12 +216,7 @@ async function load() {
     ...(cats.length
       ? cats.map(([c, v]) => {
           const el = li(c, money(v));
-          const bar = document.createElement("progress");
-          bar.className = "bar";
-          bar.max = total;
-          bar.value = v;
-          bar.setAttribute("aria-label", `${c} share of spending`);
-          el.append(bar);
+          el.append(h("progress", { class: "bar", max: total, value: v, "aria-label": `${c} share of spending` }));
           return el;
         })
       : [li("Nothing yet", "")]),
@@ -94,46 +225,44 @@ async function load() {
   const review = txns.filter((t) => t.status === "needs_review").length;
   $("review-note").hidden = review === 0;
   $("review-note").textContent = `${review} entr${review === 1 ? "y needs" : "ies need"} a check.`;
-
-  $("txns").replaceChildren(
-    ...(txns.length
-      ? [...txns].reverse().map((t) => {
-          const label = `${t.date.slice(8)} · ${t.category || "Needs review"}`;
-          const el = li(label, `${t.credit ? "+" : "\u2212"}${money(t.amount_minor)}`, t.status === "needs_review" ? "due-soon" : "");
-          el.lastChild.className = "amt";
-          const del = document.createElement("button");
-          del.type = "button";
-          del.className = "link-btn";
-          del.textContent = "Delete";
-          del.setAttribute("aria-label", `Delete ${label}`);
-          del.onclick = async () => {
-            if (!confirm(`Delete "${label}"?`)) return;
-            await api(`/api/txns/${encodeURIComponent(t.id)}/delete`, { method: "POST", json: {} });
-            load();
-          };
-          el.append(del);
-          return el;
-        })
-      : [li("No entries this month", "")]),
-  );
+  $("txns").replaceChildren(...(txns.length ? [...txns].reverse().map(txnRow) : [li("No entries this month", "")]));
 }
 
-export function render(view) {
+export async function render(view) {
   view.innerHTML = TEMPLATE; // static template, no data interpolated
   const now = new Date();
   $("month").value = isoDay(now).slice(0, 7);
   $("entry-date").value = isoDay(now);
   $("month").onchange = load;
-  $("entry-form").onsubmit = async (e) => {
-    e.preventDefault();
-    $("entry-error").textContent = "";
-    try {
-      await api("/api/entry", { method: "POST", json: { date: $("entry-date").value, text: $("entry-text").value } });
-      $("entry-text").value = "";
-      load();
-    } catch (err) {
-      $("entry-error").textContent = err.message;
-    }
+  await loadMeta();
+  const refreshAll = async () => {
+    await loadMeta();
+    await load();
   };
+  $("entry-account").onchange = () => localStorage.setItem(ACCOUNT_KEY, $("entry-account").value);
+  $("entry-text").oninput = () => ($("source-row").hidden = !/(^|\+)\s*income\s*\(/i.test($("entry-text").value));
+  $("entry-form").onsubmit = (e) => {
+    e.preventDefault();
+    guarded($("entry-error"), async () => {
+      const text = $("entry-text").value;
+      const unknown = unknownNames(text);
+      await api("/api/entry", {
+        method: "POST",
+        json: {
+          date: $("entry-date").value,
+          text,
+          account: $("entry-account").value,
+          income_source: $("source-row").hidden ? null : $("entry-source").value,
+        },
+      });
+      $("entry-text").value = "";
+      $("source-row").hidden = true;
+      $("unknown-note").hidden = unknown.length === 0;
+      $("unknown-note").textContent = `Saved as typed: ${unknown.join(", ")}. Add as a category or alias under "Categories, accounts..." to group it.`;
+      load();
+    });
+  };
+  $("year-box").ontoggle = () => $("year-box").open && renderYear($("year-body"));
+  $("setup-box").ontoggle = () => $("setup-box").open && renderSetup($("setup-body"), refreshAll);
   return load();
 }

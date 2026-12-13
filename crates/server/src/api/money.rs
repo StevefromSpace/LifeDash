@@ -7,12 +7,10 @@ use axum::{
     routing::{get, post},
 };
 use jiff::civil::Date;
-use lifedash_core::{
-    entry,
-    money::{Direction, Source, Status, Txn},
-};
+use lifedash_core::money::{Direction, Status, Txn};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::collections::HashMap;
 
 use super::{ApiError, AppState, with_store};
 
@@ -32,10 +30,12 @@ struct TxnView<'a> {
     credit: bool,
     category: Option<&'a str>,
     narration: &'a str,
+    notes: Option<&'a str>,
+    income_source: Option<&'a str>,
     status: &'static str,
 }
 
-fn view(t: &Txn) -> TxnView<'_> {
+fn view<'a>(t: &'a Txn, sources: &'a HashMap<String, String>) -> TxnView<'a> {
     TxnView {
         id: &t.id,
         account: &t.account,
@@ -44,6 +44,8 @@ fn view(t: &Txn) -> TxnView<'_> {
         credit: t.direction == Direction::Credit,
         category: t.category.as_deref(),
         narration: &t.narration,
+        notes: t.notes.as_deref(),
+        income_source: sources.get(&t.id).map(String::as_str),
         status: match t.status {
             Status::Provisional => "provisional",
             Status::Confirmed => "confirmed",
@@ -64,9 +66,10 @@ async fn list(
 ) -> Result<Json<Vec<serde_json::Value>>, ApiError> {
     with_store(&st, move |s| {
         let txns = s.list_between(r.from, r.to)?;
+        let sources = s.income_sources()?;
         Ok(txns
             .iter()
-            .map(|t| serde_json::to_value(view(t)).unwrap_or_default())
+            .map(|t| serde_json::to_value(view(t, &sources)).unwrap_or_default())
             .collect())
     })
     .await
@@ -90,45 +93,25 @@ async fn delete(
 struct EntryReq {
     date: Date,
     text: String,
+    account: Option<String>,
+    income_source: Option<String>,
 }
 
-/// Quick entry in the owner's sheet syntax. Category "Income" is money in; the rest is spending.
-fn entry_txns(req: &EntryReq) -> Result<Vec<Txn>, entry::EntryError> {
-    Ok(entry::parse(&req.text)?
-        .into_iter()
-        .map(|p| Txn {
-            id: uuid::Uuid::now_v7().to_string(),
-            account: entry::ACCOUNT.into(),
-            date: req.date,
-            amount_minor: p.amount_minor,
-            currency: "INR".into(),
-            direction: if p.category.eq_ignore_ascii_case("income") {
-                Direction::Credit
-            } else {
-                Direction::Debit
-            },
-            rrn: None,
-            narration: req.text.trim().into(),
-            category: Some(p.category),
-            notes: None,
-            source: Source::Manual,
-            status: Status::Confirmed,
-            line_key: None,
-        })
-        .collect())
-}
-
+/// Quick entry in the owner's sheet syntax; category names go through aliases (core ledger).
 async fn add_entry(
     State(st): State<AppState>,
     Json(req): Json<EntryReq>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let txns = entry_txns(&req).map_err(|_| {
-        ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "use the form Food(198) + Travel(40)",
-        )
-    })?;
-    with_store(&st, move |s| Ok(json!({ "added": s.insert_new(&txns)? }))).await
+    with_store(&st, move |s| {
+        let n = s.add_quick_entry(
+            req.date,
+            &req.text,
+            req.account.as_deref(),
+            req.income_source.as_deref(),
+        )?;
+        Ok(json!({ "added": n }))
+    })
+    .await
 }
 
 #[cfg(test)]

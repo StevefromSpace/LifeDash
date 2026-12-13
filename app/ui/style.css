@@ -101,3 +101,26 @@ main:focus { outline: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+/* module: money */
+select, textarea { min-height: 44px; padding: 0 var(--s1); border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; }
+.field { display: grid; gap: 4px; }
+.row { display: flex; gap: var(--s1); flex-wrap: wrap; }
+.btn-quiet { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
+progress.bar-warn::-webkit-progress-value { background: var(--warn); }
+progress.bar-warn::-moz-progress-bar { background: var(--warn); }
+.txn-list .actions { display: flex; gap: var(--s1); }
+.card details, details.card { gap: var(--s1); }
+details.card > summary { cursor: pointer; font-weight: 600; min-height: 32px; }
+.cat-row { align-items: baseline; }
+.aliases { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.chip { min-height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); color: var(--muted); font: inherit; font-size: 0.8rem; cursor: pointer; }
+.chip:hover { color: var(--warn); }
+dialog { width: min(92vw, 420px); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); padding: var(--s2); }
+dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+.table-wrap { overflow-x: auto; }
+.year-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 0.875rem; }
+.year-table th, .year-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+.year-table .num { text-align: right; }
+.year-table .neg { color: var(--warn); }
+.year-table tfoot th, .year-table tfoot td { font-weight: 700; }
