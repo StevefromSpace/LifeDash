@@ -9,7 +9,8 @@ use axum::{
     middleware::{self, Next},
     response::{IntoResponse, Response},
 };
-use std::{net::SocketAddr, path::PathBuf};
+use lifedash_core::store::Store;
+use std::{net::SocketAddr, path::PathBuf, process::ExitCode};
 use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer};
 
 /// Localhost only: other devices on the Wi-Fi cannot reach it.
@@ -24,7 +25,7 @@ fn ui_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../app/ui")))
 }
 
-/// Encrypted DB: `LIFEDASH_DB` env var, else `%APPDATA%/LifeDash/lifedash.db`.
+/// Encrypted DB: `LIFEDASH_DB` env var, else `%APPDATA%/LifeDash/lifedash.db` (key in `<db>.key`).
 fn db_path() -> PathBuf {
     std::env::var_os("LIFEDASH_DB")
         .map(PathBuf::from)
@@ -75,12 +76,25 @@ fn app(ui: PathBuf, state: api::AppState) -> Router {
 }
 
 #[tokio::main]
-async fn main() -> std::io::Result<()> {
+async fn main() -> ExitCode {
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("LifeDash can't start: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let addr = SocketAddr::from(ADDR);
     let db = db_path();
+    // Opens (or on first run creates) the DB with the key from `<db>.key`.
+    let store = Store::open_keyed(&db)?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
     println!("LifeDash running at http://{addr} (data: {})", db.display());
-    axum::serve(listener, app(ui_dir(), api::AppState::new(db))).await
+    axum::serve(listener, app(ui_dir(), api::AppState::new(store))).await?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -91,7 +105,8 @@ mod tests {
 
     fn test_app() -> (tempfile::TempDir, Router) {
         let dir = tempfile::tempdir().unwrap();
-        let app = app(ui_dir(), api::AppState::new(dir.path().join("t.db")));
+        let store = Store::open_keyed(&dir.path().join("t.db")).unwrap();
+        let app = app(ui_dir(), api::AppState::new(store));
         (dir, app)
     }
 
@@ -125,7 +140,11 @@ mod tests {
     async fn rejects_foreign_host() {
         let (_d, app) = test_app();
         for host in ["evil.example:3000", "127.0.0.1.evil.example", ""] {
-            let res = app.clone().oneshot(get("/api/status", host)).await.unwrap();
+            let res = app
+                .clone()
+                .oneshot(get("/api/txns?from=2026-01-01&to=2026-01-02", host))
+                .await
+                .unwrap();
             assert_eq!(res.status(), StatusCode::MISDIRECTED_REQUEST, "{host}");
         }
     }

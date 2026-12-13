@@ -36,6 +36,18 @@ static MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_txn.sql")];
 pub enum StoreError {
     #[error("wrong key (or not a LifeDash database)")]
     WrongKey,
+    #[error(
+        "database {} exists but its key file {} is missing; restore the key file (never delete it). Refusing to create a new database over existing data",
+        .db.display(), .key.display()
+    )]
+    KeyMissing {
+        db: std::path::PathBuf,
+        key: std::path::PathBuf,
+    },
+    #[error("key problem: {0}")]
+    Key(String),
+    #[error("file error: {0}")]
+    Io(#[from] std::io::Error),
     #[error("database schema v{found} is newer than this app supports (v{supported})")]
     TooNew { found: usize, supported: usize },
     #[error("corrupt value in database: {0}")]
@@ -47,7 +59,7 @@ pub enum StoreError {
 }
 
 pub struct Store {
-    conn: Connection,
+    pub(crate) conn: Connection,
 }
 
 impl Store {

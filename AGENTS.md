@@ -37,6 +37,14 @@
 - Conventional commits (`feat:`, `fix:`, `docs:`, `ci:`...).
 - **After every piece of work, update `docs/HANDOFF.md`** (status, next steps and a dated log entry) in the same PR.
 
+## Adding a module
+Copy the money module. One module = one file per layer, nothing shared edited except the lists below.
+1. **Core** `crates/core/src/<module>.rs`: types + `impl Store { pub fn ... }` using `self.conn` (`pub(crate)`); `#[cfg(test)]` tests with `tempfile` + `Store::open_keyed`. Add `pub mod <module>;` in `lib.rs`.
+2. **Migration** `crates/core/migrations/NNNN_<module>.sql` (next free number, additive only), appended to `MIGRATIONS` in `store.rs`. Prefix tables with the module name; money as `*_minor INTEGER`.
+3. **API** `crates/server/src/api/<module>.rs` with `pub fn routes() -> Router<AppState>`; add `mod <module>;` and `.merge(<module>::routes())` in `api/mod.rs`. Handlers: `with_store(&st, move |s| Ok(s.method(..)?)).await` (runs in spawn_blocking, returns `Json<T>`; `?` on `StoreError` gives 500; `run_store` returns raw `T`). Return `ApiError::new(StatusCode::X, "msg")` for user errors. Writes are POST and need header `x-lifedash` (the `api()` JS helper adds it). Test with `api::test_util::{test_state, post, send}`.
+4. **UI** `app/ui/<module>.js` exporting `render(viewEl)` (use `api.js` helpers; `textContent` only for data), plus one line in `ROUTES` in `app/ui/app.js`: `{ hash: "#/x", label: "X", icon: "i", module: "./x.js" }`.
+5. Update `docs/HANDOFF.md` (layout, status, dated log). Run fmt, clippy, tests.
+
 ## Commands
 ```
 cargo fmt --all

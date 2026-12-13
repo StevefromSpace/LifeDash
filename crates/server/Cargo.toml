@@ -12,8 +12,8 @@ lifedash-core = { version = "0.1.0", path = "../core" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net"] }
+uuid = { version = "1.29.3", features = ["v7"] }
 tower-http = { version = "0.7.1", features = ["fs", "set-header"] }
-uuid = { version = "1.29.3", features = ["v4"] }
 
 [lints]
 workspace = true

@@ -25,10 +25,12 @@ LifeDash is a local-first personal life dashboard. It covers money, investments,
 | `crates/core/src/money.rs` | `Txn`, `StatementLine`, Direction/Source/Status |
 | `crates/core/src/reconcile.rs` | Matches SMS transactions against statements (RRN first, then amount ±2 days) |
 | `crates/core/src/store.rs` | Encrypted SQLite (SQLCipher) store, additive migrations, backup before migrate, refuses newer DBs |
+| `crates/core/src/keyfile.rs` | No password: random 256-bit key in `<db>.key`; `Store::open_keyed(db)`; refuses DB without key file |
 | `crates/server/` | **Desktop = local website**: axum on 127.0.0.1:3000 serving `app/ui` (CSP, nosniff, frame-deny) |
 | `crates/core/migrations/` | `NNNN_name.sql`, additive only |
 | `app/src-tauri/` | Tauri v2 **Android** app (`com.lifedash.app`); desktop entry removed. `gen/android` = Android Studio project |
-| `app/ui/` | Static UI (no npm): Today screen with demo data |
+| `crates/server/src/api/` | `mod.rs` (state, `ApiError`, `with_store`, csrf, `routes`) + one file per module (`money.rs`) |
+| `app/ui/` | Static UI (no npm): hash-router SPA: `app.js` (ROUTES list), `api.js` helpers, `money.js` page, one `<module>.js` per module |
 | `docs/sync-design.md` | Sync protocol design (HLC LWW, Noise, QR pairing) |
 | `.github/workflows/ci.yml` | fmt, clippy, tests, cargo-deny, audit, gitleaks |
 | `.github/workflows/android.yml` | Builds the debug Android APK on Linux, uploads it as an artifact |
@@ -56,14 +58,19 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 1. ~~Android workflow green + APK on phone~~ (done 2026-12-13). Debug package id is `com.lifedash.app.debug`; launch: `adb shell am start -n com.lifedash.app.debug/com.lifedash.app.MainActivity`. `adb` is at `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe` (not on PATH).
 2. CI is green on PR #1: merge it (owner's call).
 2b. ~~Android safe-area bug~~ (fixed in CSS, 2026-12-13; not yet re-checked on phone).
-3. ~~Website login~~ done: the password IS the SQLCipher key (no separate hash); session cookie `sid` HttpOnly SameSite=Strict; writes need header `x-lifedash` (CSRF); Host must be 127.0.0.1/localhost (anti DNS-rebinding). PIN lock on Android still to do.
-4. ~~JSON API + real data on website~~ done (`crates/server/src/api.rs`). Android has no backend yet: `app/ui` now calls `/api/*`, so the APK shows a failing lock screen until Tauri commands or an embedded server exist. **Owner decided (2026-12-13): website first, app later.**
+3. ~~Website login~~ **removed 2026-12-13 (owner fears forgetting a password)**. DB key is a random 256-bit key in `<db>.key` next to the DB; **back up both files together**. Protections kept: Host must be 127.0.0.1/localhost (421), writes need header `x-lifedash` (403). PIN lock on Android still to do.
+4. ~~JSON API + real data on website~~ done (`crates/server/src/api/`). Android has no backend yet: `app/ui` now calls `/api/*`, so the APK shows a failing lock screen until Tauri commands or an embedded server exist. **Owner decided (2026-12-13): website first, app later.**
 4b. Website next: categories as a table + aliases (merge typo variants), monthly recurring/subscriptions view, investments view (currently Investment rows count in "Spent"), yearly summary like the sheet's Total tab, edit an entry, fix-up screen for `needs_review` rows.
 5. Autostart the server on Windows login.
 6. Bank parsers once samples arrive.
 7. Sync per `docs/sync-design.md` (laptop server is a sync peer). Open points: `reconcile` must be order-independent, and a new migration is needed (`user_hlc`, `extra_json`, `sync_*`).
 
 ## Log
+### 2026-12-13 (foundation for parallel modules)
+- Removed password/lock screen/session cookie; key file `<db>.key` (CSPRNG via `getrandom`, create-new). DB exists but key missing: server refuses to start (never makes a fresh DB over data). Store opened once at startup in `Arc<Mutex<Store>>`.
+- Removed Google Sheet importer (`sheet.rs`, `/api/import/sheet`, `calamine`). Owner starts fresh from 2027; no 2026 per-entry import (may add 2026 totals as manual summary entries). `Source::Sheet` stays only so old rows parse.
+- Restructured for modules: see AGENTS.md "Adding a module". UI is now a hash-router SPA (`app.js` ROUTES, `api.js`, `money.js`), favicon added.
+- Next: module agents (money extensions, bills, investments, gym+health, goals/tasks/notes/reading), then Today screen.
 ### 2026-12-13 (website)
 - Branch `website-money`: core `entry.rs` (quick-add parser `Food(198) + Travel(40)`), `sheet.rs` (importer for the owner's yearly Google Sheet .xlsx: month tabs, Monthly, Investment, Income; ids deterministic so re-import adds 0), `Store::delete_txn` (soft delete). Server API + lock screen + money page.
 - Verified with the real 2026 sheet: 665 rows, re-import adds 0; income 1,49,596 matches sheet; debits 1,60,268 = spend 1,27,333 + monthly 13,786 + SIP 19,000 + Dec `YT(149)` the sheet's own total missed. 8 rows flagged needs_review (typos, and April monthly 2690 vs parts 2691).

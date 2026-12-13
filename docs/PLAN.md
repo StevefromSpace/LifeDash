@@ -104,13 +104,13 @@ The repo is empty (only the initial commit). The goal is a personal life dashboa
   - A protocol/schema version handshake stops a device on an older schema from applying ops it doesn't understand. It asks you to update first.
 - **Device loss**:
   - Revoke the lost device's key from the other device.
-  - The database is SQLCipher-encrypted, and the key sits in Android Keystore or Windows DPAPI behind an app PIN or biometric.
+  - The database is SQLCipher-encrypted. **Desktop website (decided 2026-12-13): no password** (owner fears forgetting it); a random 256-bit key lives in `<db>.key` next to the DB, so back up both files together. Android: key in Android Keystore behind an app PIN or biometric.
   - Plus an encrypted backup file you can copy anywhere.
 
 ### 7. Security and safe releases ("pushing an update must not break the app or lose data")
 - **App security**:
   - Encryption at rest (SQLCipher).
-  - App PIN/biometric lock.
+  - App PIN/biometric lock (Android only; the desktop website has no login, localhost-only + Host/CSRF checks).
   - No telemetry.
   - Outbound calls go only to AMFI, the FX API and Google, from a hard-coded allowlist.
   - The Tauri capability allowlist is minimal, with a strict CSP and no remote scripts.
@@ -205,7 +205,7 @@ Estimates assume about 10–12 hours a week. The app becomes usable after Phase 
 |---|---|---|
 | 0 | CI gate, branch protection, signing keys, workspace layout | 0.5 wk |
 | 1 | Tauri desktop + Android shells, encrypted SQLite, migrations + backup-before-migrate, PIN lock, Today page | 2 wk |
-| 2 | Money (categories, splits, quick-entry, Cash/UPI Lite wallets) + **sheet history import** + SBI/BoB/KGB statement parsers + tests | 2.5 wk |
+| 2 | Money (categories, splits, quick-entry, Cash/UPI Lite wallets) + SBI/BoB/KGB statement parsers + tests | 2.5 wk |
 | 3 | On-phone SMS reading + reconciliation + rules categoriser | 2 wk |
 | 3b | Device pairing + phone↔laptop sync → **start using it daily** | 2 wk |
 | 4 | Bills/subscriptions (with end dates) + budgets + balance-audit + monthly/yearly summary | 1.5 wk |

@@ -12,7 +12,7 @@ pub enum Source {
     Statement,
     /// Typed in by the owner (quick entry).
     Manual,
-    /// Imported from the owner's old Google Sheets.
+    /// Legacy value kept so old rows still parse; nothing writes it any more.
     Sheet,
 }
 

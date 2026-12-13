@@ -1,6 +1,9 @@
 //! Owner's quick-entry syntax from their sheets: `Food(198) + Snacks+Drinks(40+20)`.
 //! Each part is `Name(amount[+amount...])`; names may themselves contain `+`.
 
+/// Account name for hand-entered (cash/UPI) transactions.
+pub const ACCOUNT: &str = "manual";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Part {
     pub category: String,
