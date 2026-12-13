@@ -12,3 +12,6 @@ samples/
 *.jks
 *.keystore
 .env
+
+# Claude Code local state and agent worktrees
+.claude/
