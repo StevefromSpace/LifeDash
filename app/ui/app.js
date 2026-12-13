@@ -4,6 +4,7 @@ const ROUTES = [
   { hash: "#/money", label: "Money", icon: "\u20B9", module: "./money.js" },
   { hash: "#/goals", label: "Goals", icon: "\u{1F3AF}", module: "./goals.js" },
   { hash: "#/tasks", label: "Tasks", icon: "\u2705", module: "./tasks.js" },
+  { hash: "#/invest", label: "Invest", icon: "\uD83D\uDCC8", module: "./invest.js" },
 ];
 
 const view = document.getElementById("view");

@@ -33,6 +33,7 @@ macro_rules! txn_params {
 static MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_txn.sql"),
     include_str!("../migrations/0002_money.sql"),
+    include_str!("../migrations/0004_invest.sql"),
     include_str!("../migrations/0006_goals_tasks.sql"),
 ];
 
@@ -394,14 +395,14 @@ mod tests {
             .unwrap();
         let mut conn = Connection::open(&path).unwrap();
         conn.pragma_update(None, "key", "pw").unwrap();
-        let n = MIGRATIONS.len();
         let mut next = MIGRATIONS.to_vec();
         next.push("CREATE TABLE extra (x INTEGER);");
         migrate(&mut conn, &path, &next).unwrap();
+        let from = format!(".bak-v{}-", MIGRATIONS.len());
         let baks: Vec<_> = std::fs::read_dir(dir.path())
             .unwrap()
             .map(|e| e.unwrap().path())
-            .filter(|p| p.to_string_lossy().contains(&format!(".bak-v{n}-")))
+            .filter(|p| p.to_string_lossy().contains(&from))
             .collect();
         assert_eq!(baks.len(), 1);
         let bytes = std::fs::read(&baks[0]).unwrap();
@@ -409,7 +410,7 @@ mod tests {
         let v: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(v, n as i64 + 1);
+        assert_eq!(v, MIGRATIONS.len() as i64 + 1);
     }
 
     #[test]

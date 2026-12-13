@@ -135,3 +135,6 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .tabs button[aria-pressed="true"], .row button[aria-pressed="true"] { font-weight: 700; text-decoration: underline; }
 .note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .prio-high > label { font-weight: 700; }
+/* module: invest */
+select { min-height: 44px; padding: 0 var(--s1); border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; }
+input[type="checkbox"] { min-height: 24px; width: 24px; }

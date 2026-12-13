@@ -2,6 +2,7 @@
 
 pub mod entry;
 pub mod goals;
+pub mod invest;
 pub mod keyfile;
 pub mod ledger;
 pub mod money;
