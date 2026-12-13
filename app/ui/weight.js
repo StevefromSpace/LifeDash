@@ -1,4 +1,5 @@
-// Health page: weight log and 90-day trend. Server endpoints: crates/server/src/api/health.rs.
+// Weight section shown on the Gym page: weight card, log form, 90-day trend.
+// Server endpoints: crates/server/src/api/health.rs (API name kept so stored data is untouched).
 import { api, isoDay } from "./api.js";
 import { lineChart } from "./charts.js";
 
@@ -34,21 +35,17 @@ function logForm(date, log, reload) {
   return card("Log weight", form);
 }
 
-async function load(view, date) {
+/** Cards for the Gym page grid. `onChange(date)` re-renders the section for another day. */
+export async function weightCards(date, onChange) {
   const from = isoDay(new Date(new Date(`${date}T12:00:00`).getTime() - 89 * 864e5));
   const [logs, sum] = await Promise.all([
     api(`/api/health/log?from=${from}&to=${date}`), api(`/api/health/summary?date=${date}`),
   ]);
   const w = sum.cards[0];
   const points = logs.filter((l) => l.weight_g != null).map((l) => ({ x: l.date.slice(5), y: l.weight_g }));
-  view.replaceChildren(
-    el("header", { class: "topbar" }, el("h1", { class: "brand" }, "Health")),
-    el("div", { class: "grid" },
-      card("Weight", el("p", { class: "big-number" }, w.value), el("p", { class: "muted" }, w.detail)),
-      logForm(date, logs.find((l) => l.date === date), (d) => load(view, d)),
-      card("Weight, last 90 days", lineChart(points, { label: `Weight to ${date}`, fmt: kg }))));
-}
-
-export function render(view) {
-  return load(view, isoDay(new Date()));
+  return [
+    card("Body weight", el("p", { class: "big-number" }, w.value), el("p", { class: "muted" }, w.detail)),
+    logForm(date, logs.find((l) => l.date === date), onChange),
+    card("Weight, last 90 days", lineChart(points, { label: `Weight to ${date}`, fmt: kg })),
+  ];
 }

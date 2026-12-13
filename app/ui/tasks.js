@@ -5,9 +5,11 @@ import { h } from "./goals.js";
 
 const TEMPLATE = `
 <header class="topbar"><h1 class="brand">Tasks</h1></header>
+<div class="page">
 <nav class="tabs" aria-label="Sections" id="tabs"></nav>
 <p class="error" id="tasks-error" role="alert"></p>
-<div id="tab-body"></div>`;
+<div id="tab-body" class="stack"></div>
+</div>`;
 
 const TABS = { tasks: "Tasks", notes: "Notes", reading: "Reading" };
 const today = () => isoDay(new Date());
@@ -38,7 +40,7 @@ async function tasksTab(body) {
     post("/api/tasks", { title: title.value, due: due.value || null, priority: prio.value, recur: recur.value || null });
   } }, title, due, prio, recur, h("button", { class: "btn", type: "submit" }, "Add"));
   const filters = h("div", { class: "row" }, ...["today", "upcoming", "all", "done"].map((f) =>
-    h("button", { class: "link-btn", type: "button", "aria-pressed": f === filter, onclick: () => { filter = f; load(); } }, f)));
+    h("button", { class: "pill", type: "button", "aria-pressed": String(f === filter), onclick: () => { filter = f; load(); } }, f)));
   const tasks = await api(`/api/tasks?date=${today()}&filter=${filter}`);
   const rows = tasks.map((t) => h("li", { class: t.priority === "high" ? "prio-high" : "" },
     h("label", {},
@@ -122,6 +124,6 @@ async function load() {
 export function render(view) {
   view.innerHTML = TEMPLATE; // static template, no user data
   $("tabs").replaceChildren(...Object.entries(TABS).map(([k, label]) =>
-    h("button", { class: "link-btn", type: "button", "data-tab": k, onclick: () => { tab = k; load(); } }, label)));
+    h("button", { class: "pill", type: "button", "data-tab": k, onclick: () => { tab = k; load(); } }, label)));
   load();
 }

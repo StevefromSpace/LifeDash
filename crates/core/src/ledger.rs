@@ -16,6 +16,8 @@ pub const INVESTMENT: &str = "Investment";
 pub const SIDE_INCOME: &str = "Side income";
 pub const INCOME_SOURCES: [&str; 5] = ["Family", "Allowance", SIDE_INCOME, "Refund", "Other"];
 pub const ACCOUNT_KINDS: [&str; 3] = ["bank", "cash", "wallet"];
+/// Longest note accepted on a quick entry, in characters.
+const MAX_NOTE: usize = 500;
 const MAX_NAME: usize = 40;
 
 #[derive(Debug, thiserror::Error)]
@@ -357,6 +359,7 @@ impl Store {
         text: &str,
         account: Option<&str>,
         income_source: Option<&str>,
+        note: Option<&str>,
     ) -> Result<usize, LedgerError> {
         let account = match account {
             Some(a) => self.account_name(a)?,
@@ -365,6 +368,9 @@ impl Store {
         let source = income_source.unwrap_or(INCOME_SOURCES[0]);
         if !INCOME_SOURCES.contains(&source) {
             return bad("unknown income source");
+        }
+        if note.is_some_and(|n| n.chars().count() > MAX_NOTE) {
+            return bad("note is too long");
         }
         let parts = entry::parse(text).or_else(|_| bad("use the form Food(198) + Travel(40)"))?;
         let mut txns = Vec::with_capacity(parts.len());
@@ -385,7 +391,10 @@ impl Store {
                 rrn: None,
                 narration: text.trim().into(),
                 category: Some(category),
-                notes: None,
+                notes: note
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty())
+                    .map(Into::into),
                 source: Source::Manual,
                 status: Status::Confirmed,
                 line_key: None,
@@ -617,6 +626,7 @@ mod tests {
                 "swiggy(100) + Bus(20) + Pets(7) + Income(500)",
                 Some("sbi"),
                 Some("Side income"),
+                None,
             )
             .unwrap();
         assert_eq!(n, 4);
@@ -633,13 +643,21 @@ mod tests {
                 .all(|v| v == SIDE_INCOME)
         );
         assert!(matches!(
-            s.add_quick_entry(d, "Food(1)", Some("Nope"), None),
+            s.add_quick_entry(d, "Food(1)", Some("Nope"), None, None),
             Err(LedgerError::Bad(_))
         ));
         assert!(matches!(
-            s.add_quick_entry(d, "Food(", None, None),
+            s.add_quick_entry(d, "Food(", None, None, None),
             Err(LedgerError::Bad(_))
         ));
+        s.add_quick_entry(d, "Food(198)", None, None, Some(" swiggy "))
+            .unwrap();
+        assert!(
+            s.list_between(d, d)
+                .unwrap()
+                .iter()
+                .any(|t| t.notes.as_deref() == Some("swiggy"))
+        );
     }
 
     #[test]
@@ -662,9 +680,9 @@ mod tests {
             .unwrap();
         assert!(s.add_account("sbi", "bank", 0, date(2027, 1, 1)).is_err());
         let d = date(2027, 2, 1);
-        s.add_quick_entry(d, "Income(5000)", Some("SBI"), None)
+        s.add_quick_entry(d, "Income(5000)", Some("SBI"), None, None)
             .unwrap();
-        s.add_quick_entry(d, "Food(200)", Some("Cash"), None)
+        s.add_quick_entry(d, "Food(200)", Some("Cash"), None, None)
             .unwrap();
         s.add_transfer(d, "SBI", "Cash", 100_000, "ATM").unwrap();
         s.add_transfer(d, "SBI", "Wallet2", 5_000, "").unwrap();
@@ -693,7 +711,7 @@ mod tests {
     fn update_entry_changes_fields_direction_and_source() {
         let (_d, mut s) = store();
         let d = date(2027, 3, 3);
-        s.add_quick_entry(d, "Food(100)", Some("Cash"), None)
+        s.add_quick_entry(d, "Food(100)", Some("Cash"), None, None)
             .unwrap();
         let id = s.list_between(d, d).unwrap()[0].id.clone();
         let mut u = EntryUpdate {
@@ -741,6 +759,7 @@ mod tests {
             "Food(300) + Investment(1000) + Income(5000)",
             Some("SBI"),
             None,
+            None,
         )
         .unwrap();
         s.add_quick_entry(
@@ -748,9 +767,10 @@ mod tests {
             "Income(700)",
             Some("SBI"),
             Some("Side income"),
+            None,
         )
         .unwrap();
-        s.add_quick_entry(date(2027, 2, 1), "Food(50)", None, None)
+        s.add_quick_entry(date(2027, 2, 1), "Food(50)", None, None, None)
             .unwrap();
         let b = s.month_budgets("2027-01").unwrap();
         assert_eq!(

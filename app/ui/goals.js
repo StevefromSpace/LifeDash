@@ -17,7 +17,11 @@ export function h(tag, attrs = {}, ...kids) {
 const TEMPLATE = `
 <header class="topbar"><h1 class="brand">Goals</h1></header>
 <div class="grid">
-  <section class="card" aria-labelledby="goal-add-title">
+  <section class="card span-2" aria-labelledby="goal-list-title">
+    <h2 id="goal-list-title">Your goals</h2>
+    <div id="goals" class="stack"></div>
+  </section>
+  <section class="card card-form" aria-labelledby="goal-add-title">
     <h2 id="goal-add-title">New goal</h2>
     <form id="goal-form" class="stack">
       <label for="g-title">Goal</label>
@@ -42,10 +46,6 @@ const TEMPLATE = `
       <p class="error" id="goal-error" role="alert"></p>
       <button class="btn" type="submit">Add goal</button>
     </form>
-  </section>
-  <section class="card card-wide" aria-labelledby="goal-list-title">
-    <h2 id="goal-list-title">Your goals</h2>
-    <div id="goals" class="stack"></div>
   </section>
 </div>`;
 

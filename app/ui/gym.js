@@ -2,6 +2,7 @@
 // Server endpoints: crates/server/src/api/gym.rs. Weights are grams, distances metres, time seconds.
 import { api, isoDay } from "./api.js";
 import { lineChart } from "./charts.js";
+import { weightCards } from "./weight.js";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const kg = (g) => `${+(g / 1000).toFixed(2)} kg`;
@@ -242,9 +243,9 @@ function exerciseForm() {
 async function load() {
   const today = isoDay(new Date());
   const from = isoDay(new Date(Date.now() - 90 * 864e5));
-  const [exs, templates, plan, sessions] = await Promise.all([
+  const [exs, templates, plan, sessions, weight] = await Promise.all([
     api("/api/gym/exercises"), api("/api/gym/templates"), api("/api/gym/plan"),
-    api(`/api/gym/sessions?from=${from}&to=${today}`),
+    api(`/api/gym/sessions?from=${from}&to=${today}`), weightBox(today),
   ]);
   S.ex = new Map(exs.map((e) => [e.id, e]));
   S.templates = templates;
@@ -252,7 +253,14 @@ async function load() {
   S.draft ||= newDraft();
   S.root.replaceChildren(
     el("header", { class: "topbar" }, el("h1", { class: "brand" }, "Gym")),
-    el("div", { class: "grid" }, loggerCard(), historyCard(sessions), progressCard(), routinesCard()));
+    el("div", { class: "grid" }, loggerCard(), historyCard(sessions), progressCard(), routinesCard()),
+    weight);
+}
+
+// Weight lives in its own grid so changing its date re-renders only that part.
+async function weightBox(date, box = el("div", { class: "grid", "aria-label": "Body weight" })) {
+  box.replaceChildren(...(await weightCards(date, (d) => weightBox(d, box))));
+  return box;
 }
 
 export function render(view) {

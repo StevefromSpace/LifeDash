@@ -95,6 +95,7 @@ struct EntryReq {
     text: String,
     account: Option<String>,
     income_source: Option<String>,
+    note: Option<String>,
 }
 
 /// Quick entry in the owner's sheet syntax; category names go through aliases (core ledger).
@@ -108,6 +109,7 @@ async fn add_entry(
             &req.text,
             req.account.as_deref(),
             req.income_source.as_deref(),
+            req.note.as_deref(),
         )?;
         Ok(json!({ "added": n }))
     })

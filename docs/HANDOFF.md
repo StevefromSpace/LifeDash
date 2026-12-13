@@ -30,7 +30,7 @@ LifeDash is a local-first personal life dashboard. It covers money, investments,
 | `crates/core/migrations/` | `NNNN_name.sql`, additive only |
 | `app/src-tauri/` | Tauri v2 **Android** app (`com.lifedash.app`); desktop entry removed. `gen/android` = Android Studio project |
 | `crates/server/src/api/` | `mod.rs` (state, `ApiError`, `with_store`, csrf, `routes`) + one file per module (`money.rs`) |
-| `app/ui/` | Static UI (no npm): hash-router SPA: `app.js` (ROUTES list), `api.js` helpers, `money.js` page, one `<module>.js` per module |
+| `app/ui/` | Static UI (no npm): hash-router SPA: `app.js` (ROUTES list + global quick-add), `quick.js` (quick-add parser, tests `node app/ui/quick.test.mjs`), `api.js` helpers, one `<module>.js` per module, `weight.js` (shown inside Gym), `fonts/` (Bricolage Grotesque, OFL) |
 | `docs/sync-design.md` | Sync protocol design (HLC LWW, Noise, QR pairing) |
 | `.github/workflows/ci.yml` | fmt, clippy, tests, cargo-deny, audit, gitleaks |
 | `.github/workflows/android.yml` | Builds the debug Android APK on Linux, uploads it as an artifact |
@@ -43,7 +43,7 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 ```
 
 ## Current status
-- **Branch:** `website-money` (PR #2, stacked on PR #1 `phase-0-core`). **Website MVP done 2026-12-13**: Today, Money, Bills/IOUs, Invest, Gym, Health, Goals, Tasks/Notes/Reading, daily backups, Windows autostart. 61 core + 15 server tests.
+- **Branch:** `website-money` (PR #2, stacked on PR #1 `phase-0-core`). **Website MVP done 2026-12-13**: Today, Money, Bills/IOUs, Invest, Gym (with weight), Goals, Tasks/Notes/Reading, daily backups, Windows autostart. 61 core + 15 server tests.
 - **Install/update on Windows:** `powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1` (release build to `%LOCALAPPDATA%\LifeDash\lifedash-server.exe`, scheduled task `LifeDash` at logon, hidden via `conhost --headless`). Re-run after `git pull`. UI is served from the repo's `app/ui` (path baked at build), so the repo must stay in place.
 - **Data:** `%APPDATA%\LifeDash\lifedash.db` + `lifedash.db.key`. Daily backup (hourly check) to `%APPDATA%\LifeDash\backups\lifedash-YYYY-MM-DD.db` + a key copy; keeps 14. Restore = copy a backup + key back as `lifedash.db`/`lifedash.db.key` with the server stopped.
 - **Windows (website) build needs Strawberry Perl** on PATH (vendored OpenSSL for SQLCipher); installed system-wide via winget. Git Bash's perl fails with `Can't locate Locale/Maketext/Simple.pm`.
@@ -62,6 +62,13 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 7. Sync per `docs/sync-design.md` (laptop server is a sync peer). Open points: `reconcile` must be order-independent, and a new migration is needed (`user_hlc`, `extra_json`, `sync_*`).
 
 ## Log
+### 2026-12-13 (Vivid redesign)
+- Owner said the old dark UI felt "abandoned in 2015". New look **Vivid** (owner's pick): light background, colour per area (`[data-area]` on `<body>`: today teal, money green, gym orange, invest blue, bills pink, tasks violet, goals yellow), 2px ink borders, hard shadows, Bricolage Grotesque font (self-hosted, `app/ui/fonts/`). Nav: bottom bar on phones, sidebar ≥900px.
+- **Global quick-add box** at the top of every page (`app/ui/quick.js`): `198 food swiggy` → money entry (extra words become the txn note; `add_quick_entry` gained a `note` param), `70.4kg` → weight, `todo pay rent tomorrow` → task. Money page keeps its own form (account/date pickers).
+- **Health page removed**, weight moved to the bottom of Gym (`weight.js` → `weightCards`). API stays `/api/health/*`.
+- Today: date is the heading; day timeline (Today / This week / Later) on the left, tiles + calendar on the right.
+- Checked in a browser at 1360px and 390px: every page renders, no horizontal overflow (fix: `grid-template-columns: minmax(0,1fr)` on `.grid/.card/.stack`).
+- Follow-ups: Today timeline doesn't show what was logged today yet.
 ### 2026-12-13 (website MVP)
 - Built by 5 parallel module agents on worktree branches, merged into `website-money`. Migrations in order: 0001 txn, 0002 money (categories+aliases, accounts/wallets, transfers, income sources, budgets, year carry-over), 0003 bills (bill_item, iou_person, iou_entry), 0004 invest (holding, contrib, value, plan), 0005 gym+health, 0006 goals/tasks/notes/reading.
 - Every module exposes `GET /api/<m>/summary?date=` → `{cards:[{title,value,detail}], due:[{date,title,kind}]}`; `app/ui/today.js` (default route) shows all cards, a merged "Coming up" list and a month calendar of due items (click a day to filter).

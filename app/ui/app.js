@@ -1,15 +1,19 @@
-// Hash router + nav. To add a module: append one entry to ROUTES and create <module>.js
-// exporting `render(viewEl)`. The first entry is the default page.
+// Hash router + nav + the quick-add box. To add a module: append one entry to ROUTES and create
+// <module>.js exporting `render(viewEl)`. The first entry is the default page. `area` picks the
+// page colour (style.css "areas"); `icon` is an SVG path on a 24px grid.
+import { api, isoDay } from "./api.js";
+import { parseQuick } from "./quick.js";
+
 const ROUTES = [
-  { hash: "#/today", label: "Today", icon: "\u2600", module: "./today.js" },
-  { hash: "#/money", label: "Money", icon: "\u20B9", module: "./money.js" },
-  { hash: "#/goals", label: "Goals", icon: "\u{1F3AF}", module: "./goals.js" },
-  { hash: "#/tasks", label: "Tasks", icon: "\u2705", module: "./tasks.js" },
-  { hash: "#/invest", label: "Invest", icon: "\uD83D\uDCC8", module: "./invest.js" },
-  { hash: "#/gym", label: "Gym", icon: "\u{1F3CB}", module: "./gym.js" },
-  { hash: "#/health", label: "Health", icon: "\u2764", module: "./health.js" },
-  { hash: "#/bills", label: "Bills", icon: "\u{1F9FE}", module: "./bills.js" },
+  { hash: "#/today", label: "Today", area: "today", module: "./today.js", icon: "M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z" },
+  { hash: "#/money", label: "Money", area: "money", module: "./money.js", icon: "M3 7h18v12H3zM3 11h18M7 15h3" },
+  { hash: "#/gym", label: "Gym", area: "gym", module: "./gym.js", icon: "M6 8v8M3 10v4M18 8v8M21 10v4M6 12h12" },
+  { hash: "#/tasks", label: "Tasks", area: "tasks", module: "./tasks.js", icon: "M4 6l2 2 3-3M4 14l2 2 3-3M12 7h8M12 15h8" },
+  { hash: "#/goals", label: "Goals", area: "goals", module: "./goals.js", icon: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z" },
+  { hash: "#/invest", label: "Invest", area: "invest", module: "./invest.js", icon: "M3 17l6-6 4 4 8-8M15 7h6v6" },
+  { hash: "#/bills", label: "Bills", area: "bills", module: "./bills.js", icon: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6" },
 ];
+const SVG = "http://www.w3.org/2000/svg";
 
 const view = document.getElementById("view");
 const navList = document.getElementById("nav-list");
@@ -20,13 +24,17 @@ for (const r of ROUTES) {
   const a = document.createElement("a");
   a.className = "nav-link";
   a.href = r.hash;
-  const icon = document.createElement("span");
-  icon.className = "nav-icon";
-  icon.setAttribute("aria-hidden", "true");
-  icon.textContent = r.icon;
+  a.dataset.area = r.area;
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("nav-icon");
+  const path = document.createElementNS(SVG, "path");
+  path.setAttribute("d", r.icon);
+  svg.append(path);
   const label = document.createElement("span");
   label.textContent = r.label;
-  a.append(icon, label);
+  a.append(svg, label);
   li.append(a);
   navList.append(li);
   links.set(r.hash, a);
@@ -39,6 +47,7 @@ async function route() {
     else a.removeAttribute("aria-current");
   }
   document.title = `${r.label} · LifeDash`;
+  document.body.dataset.area = r.area;
   view.replaceChildren();
   try {
     const mod = await import(r.module);
@@ -52,5 +61,50 @@ async function route() {
   }
 }
 
-addEventListener("hashchange", route);
+// Quick add: one box for money, weight and tasks (grammar in quick.js).
+const quick = document.getElementById("quick");
+const quickText = document.getElementById("quick-text");
+const quickMsg = document.getElementById("quick-msg");
+
+async function save(q, date) {
+  if (q.kind === "money") {
+    await api("/api/entry", { method: "POST", json: { date, text: q.text, note: q.note } });
+    return `Logged ${q.text}${q.note ? `, ${q.note}` : ""}`;
+  }
+  if (q.kind === "weight") {
+    // The log endpoint replaces the whole day, so keep any note already saved.
+    const [old] = await api(`/api/health/log?from=${date}&to=${date}`);
+    await api("/api/health/log", { method: "POST", json: { date, weight_g: q.weight_g, note: old?.note || "" } });
+    return `Logged ${(q.weight_g / 1000).toFixed(1)} kg`;
+  }
+  await api("/api/tasks", { method: "POST", json: { title: q.title, due: q.due } });
+  return `Added task "${q.title}"${q.due ? ` for ${q.due}` : ""}`;
+}
+
+quick.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const date = isoDay(new Date());
+  const q = parseQuick(quickText.value, date);
+  if (q.kind === "error") {
+    quick.dataset.state = "error";
+    quickMsg.textContent = q.hint;
+    return;
+  }
+  try {
+    quickMsg.textContent = await save(q, date);
+    quick.dataset.state = "ok";
+    quickText.value = "";
+    await route();
+    quickText.focus();
+  } catch (err) {
+    quick.dataset.state = "error";
+    quickMsg.textContent = `Not saved: ${err.message}`;
+  }
+});
+
+addEventListener("hashchange", () => {
+  quickMsg.textContent = "";
+  quick.dataset.state = "";
+  route();
+});
 route();

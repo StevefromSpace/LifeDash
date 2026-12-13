@@ -1,15 +1,17 @@
-// Today: every module's /summary cards, a merged "coming up" list and a month calendar of due items.
+// Today: the day as a timeline (overdue, today, this week, later) built from every module's
+// /summary `due` items, with the summary numbers and a month calendar beside it.
 import { api, isoDay } from "./api.js";
 
 const SOURCES = [
-  { path: "/api/money/summary", label: "Money", hash: "#/money" },
-  { path: "/api/bills/summary", label: "Bills", hash: "#/bills" },
-  { path: "/api/invest/summary", label: "Invest", hash: "#/invest" },
-  { path: "/api/gym/summary", label: "Gym", hash: "#/gym" },
-  { path: "/api/health/summary", label: "Health", hash: "#/health" },
-  { path: "/api/goals/summary", label: "Goals", hash: "#/goals" },
-  { path: "/api/tasks/summary", label: "Tasks", hash: "#/tasks" },
+  { path: "/api/money/summary", label: "Money", hash: "#/money", area: "money" },
+  { path: "/api/bills/summary", label: "Bills", hash: "#/bills", area: "bills" },
+  { path: "/api/invest/summary", label: "Invest", hash: "#/invest", area: "invest" },
+  { path: "/api/gym/summary", label: "Gym", hash: "#/gym", area: "gym" },
+  { path: "/api/health/summary", label: "Weight", hash: "#/gym", area: "gym" },
+  { path: "/api/goals/summary", label: "Goals", hash: "#/goals", area: "goals" },
+  { path: "/api/tasks/summary", label: "Tasks", hash: "#/tasks", area: "tasks" },
 ];
+const LATER_MAX = 8;
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -18,67 +20,95 @@ const el = (tag, cls, text) => {
   return e;
 };
 
-const longDate = (iso) =>
-  new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+const longDate = (iso, opts = { weekday: "short", day: "numeric", month: "short" }) =>
+  new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", opts);
+const addDays = (iso, n) => {
+  const d = new Date(`${iso}T12:00:00`);
+  d.setDate(d.getDate() + n);
+  return isoDay(d);
+};
 
 export async function render(view) {
   const today = isoDay(new Date());
   const header = el("header", "topbar");
-  header.append(el("h1", "brand", "Today"), el("p", "muted", longDate(today)));
-  const grid = el("div", "grid");
-  view.replaceChildren(header, grid);
+  header.append(el("h1", "brand", longDate(today, { weekday: "long", day: "numeric", month: "long" })));
+  const timeline = el("section", "timeline");
+  timeline.setAttribute("aria-labelledby", "tl-title");
+  const side = el("div", "today-side");
+  const layout = el("div", "today-layout");
+  layout.append(timeline, side);
+  view.replaceChildren(header, layout);
 
   const results = await Promise.allSettled(SOURCES.map((s) => api(`${s.path}?date=${today}`)));
-
-  const tiles = el("section", "card card-wide");
-  tiles.setAttribute("aria-label", "At a glance");
-  const tileGrid = el("div", "today-tiles");
   const due = [];
+  const tiles = el("div", "today-tiles");
   results.forEach((r, i) => {
     const src = SOURCES[i];
     if (r.status === "rejected") {
-      const t = el("a", "today-tile");
-      t.href = src.hash;
-      t.append(el("span", "muted", src.label), el("span", "error", `Couldn't load: ${r.reason.message}`));
-      tileGrid.append(t);
+      tiles.append(tile(src, src.label, "—", `Couldn't load: ${r.reason.message}`, true));
       return;
     }
-    for (const c of r.value.cards || []) {
-      const t = el("a", "today-tile");
-      t.href = src.hash;
-      t.append(el("span", "muted", c.title), el("strong", "today-value", c.value));
-      if (c.detail) t.append(el("span", "muted today-detail", c.detail));
-      tileGrid.append(t);
-    }
+    for (const c of r.value.cards || []) tiles.append(tile(src, c.title, c.value, c.detail));
     for (const d of r.value.due || []) due.push({ ...d, src });
   });
-  tiles.append(tileGrid);
-
   due.sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
-  const agenda = el("section", "card");
-  agenda.setAttribute("aria-labelledby", "td-agenda-title");
-  const agendaTitle = el("h2", null, "Coming up");
-  agendaTitle.id = "td-agenda-title";
-  const agendaList = el("ul", "list");
-  agenda.append(agendaTitle, agendaList);
 
-  const showAgenda = (onlyDay) => {
-    const items = onlyDay ? due.filter((d) => d.date === onlyDay) : due.slice(0, 15);
-    agendaTitle.textContent = onlyDay ? longDate(onlyDay) : "Coming up";
-    agendaList.replaceChildren();
-    if (!items.length) agendaList.append(el("li", "muted", onlyDay ? "Nothing due this day." : "Nothing due. Nice."));
-    for (const d of items) {
-      const li = el("li", d.date < today ? "today-overdue" : null);
-      const a = el("a", null, d.title);
-      a.href = d.src.hash;
-      const when = d.date < today ? `overdue · ${longDate(d.date)}` : d.date === today ? "today" : longDate(d.date);
-      li.append(a, el("span", "muted", `${d.src.label} · ${when}`));
-      agendaList.append(li);
-    }
-  };
+  const numbers = el("section", "card today-numbers");
+  numbers.setAttribute("aria-label", "Numbers");
+  numbers.append(tiles);
+  const showDay = (day) => drawTimeline(timeline, today, due, day, showDay);
+  side.append(numbers, calendar(today, due, showDay));
+  showDay(null);
+}
 
-  grid.append(tiles, agenda, calendar(today, due, showAgenda));
-  showAgenda(null);
+function tile(src, title, value, detail, failed = false) {
+  const t = el("a", "today-tile");
+  t.href = src.hash;
+  t.dataset.area = src.area;
+  t.append(el("span", "today-tile-title", title), el("strong", "today-value", value));
+  if (detail) t.append(el("span", failed ? "error today-detail" : "today-detail", detail));
+  return t;
+}
+
+/** Groups due items into the timeline. `day` shows a single calendar day instead. */
+function drawTimeline(box, today, due, day, showDay) {
+  const title = el("h2", "visually-hidden", day ? longDate(day) : "Your day");
+  title.id = "tl-title";
+  box.replaceChildren(title);
+  if (day) {
+    const back = el("button", "btn btn-quiet", "Show everything");
+    back.type = "button";
+    back.addEventListener("click", () => showDay(null));
+    box.append(group(longDate(day, { weekday: "long", day: "numeric", month: "long" }), due.filter((d) => d.date === day), today, "Nothing due this day."), back);
+    back.focus();
+    return;
+  }
+  const week = addDays(today, 7);
+  const later = due.filter((d) => d.date > week);
+  const overdue = due.filter((d) => d.date < today);
+  if (overdue.length) box.append(group("Overdue", overdue, today, "", "late"));
+  box.append(group("Today", due.filter((d) => d.date === today), today, "Nothing due today. Log something with the box above.", "now"));
+  box.append(group("This week", due.filter((d) => d.date > today && d.date <= week), today, "A clear week ahead."));
+  if (later.length) box.append(group("Later", later.slice(0, LATER_MAX), today, ""));
+}
+
+function group(label, items, today, empty, mark = "") {
+  const sec = el("section", "tl-group");
+  if (mark) sec.dataset.mark = mark;
+  sec.append(el("h3", "tl-label", label));
+  const ol = el("ol", "tl-list");
+  if (!items.length) ol.append(el("li", "tl-empty", empty));
+  for (const d of items) {
+    const li = el("li", "tl-item");
+    li.dataset.area = d.src.area;
+    const a = el("a", "tl-title", d.title);
+    a.href = d.src.hash;
+    const when = d.date === today ? d.src.label : `${d.src.label}, ${longDate(d.date)}`;
+    li.append(a, el("span", "tl-meta", when));
+    ol.append(li);
+  }
+  sec.append(ol);
+  return sec;
 }
 
 function calendar(today, due, onPick) {
@@ -87,14 +117,13 @@ function calendar(today, due, onPick) {
   const head = el("div", "today-cal-head");
   const title = el("h2", null);
   title.id = "td-cal-title";
-  const prev = el("button", "btn link-btn", "‹");
-  const next = el("button", "btn link-btn", "›");
+  const prev = el("button", "icon-btn", "‹");
+  const next = el("button", "icon-btn", "›");
   prev.type = next.type = "button";
   prev.setAttribute("aria-label", "Previous month");
   next.setAttribute("aria-label", "Next month");
   head.append(prev, title, next);
   const cells = el("div", "today-cal");
-  cells.setAttribute("role", "grid");
   card.append(head, cells);
 
   const counts = new Map();
@@ -104,7 +133,7 @@ function calendar(today, due, onPick) {
   const draw = () => {
     title.textContent = new Date(y, m - 1, 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
     cells.replaceChildren();
-    for (const w of ["M", "T", "W", "T", "F", "S", "S"]) cells.append(el("span", "muted today-cal-dow", w));
+    for (const w of ["M", "T", "W", "T", "F", "S", "S"]) cells.append(el("span", "today-cal-dow", w));
     const lead = (new Date(y, m - 1, 1).getDay() + 6) % 7; // Monday-first
     for (let i = 0; i < lead; i++) cells.append(el("span"));
     const days = new Date(y, m, 0).getDate();
