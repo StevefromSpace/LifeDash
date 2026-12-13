@@ -101,3 +101,12 @@ main:focus { outline: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+/* module: bills */
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); }
+.bill-list li, #iou-people li { align-items: center; }
+.bill-list h3, #bl-groups h3 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; margin: var(--s2) 0 var(--s1); }
+.bill-list .btn, #iou-people .btn { min-height: 36px; font-size: 0.875rem; }
+.hist { flex-basis: 100%; font-size: 0.8rem; }
+select, .card input[type="number"], .card input[type="date"] { min-height: 44px; }
+.check { display: flex; align-items: center; gap: var(--s1); }
