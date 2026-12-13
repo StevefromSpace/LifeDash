@@ -6,6 +6,8 @@
 mod goals;
 mod ledger;
 mod invest;
+mod gym;
+mod health;
 mod money;
 mod tasks;
 
@@ -97,6 +99,8 @@ pub fn routes(state: AppState) -> Router {
         .merge(goals::routes())
         .merge(tasks::routes())
         .merge(invest::routes())
+        .merge(gym::routes())
+        .merge(health::routes())
         // .merge(bills::routes())  <- one line per module
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(middleware::from_fn(csrf))

@@ -34,6 +34,7 @@ static MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_txn.sql"),
     include_str!("../migrations/0002_money.sql"),
     include_str!("../migrations/0004_invest.sql"),
+    include_str!("../migrations/0005_gym_health.sql"),
     include_str!("../migrations/0006_goals_tasks.sql"),
 ];
 

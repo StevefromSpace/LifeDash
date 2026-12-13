@@ -5,6 +5,8 @@ const ROUTES = [
   { hash: "#/goals", label: "Goals", icon: "\u{1F3AF}", module: "./goals.js" },
   { hash: "#/tasks", label: "Tasks", icon: "\u2705", module: "./tasks.js" },
   { hash: "#/invest", label: "Invest", icon: "\uD83D\uDCC8", module: "./invest.js" },
+  { hash: "#/gym", label: "Gym", icon: "\u{1F3CB}", module: "./gym.js" },
+  { hash: "#/health", label: "Health", icon: "\u2764", module: "./health.js" },
 ];
 
 const view = document.getElementById("view");

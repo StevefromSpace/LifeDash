@@ -3,6 +3,8 @@
 pub mod entry;
 pub mod goals;
 pub mod invest;
+pub mod gym;
+pub mod health;
 pub mod keyfile;
 pub mod ledger;
 pub mod money;
