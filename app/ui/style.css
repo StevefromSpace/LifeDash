@@ -101,3 +101,7 @@ main:focus { outline: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+/* module: invest */
+select { min-height: 44px; padding: 0 var(--s1); border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; }
+input[type="checkbox"] { min-height: 24px; width: 24px; }
