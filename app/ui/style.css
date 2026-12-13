@@ -101,3 +101,15 @@ main:focus { outline: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+/* module: goals */
+.goal { padding: 0.75rem 0; border-bottom: 1px solid var(--border); }
+.goal h3 { margin: 0; }
+.goal-behind { color: #b45309; }
+.goal-chart { width: 100%; max-width: 360px; height: 80px; }
+.goal-line { fill: none; stroke: var(--accent); stroke-width: 2; }
+.row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.tabs { display: flex; gap: 0.5rem; margin-bottom: 0.75rem; }
+.tabs button[aria-pressed="true"], .row button[aria-pressed="true"] { font-weight: 700; text-decoration: underline; }
+.note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.prio-high > label { font-weight: 700; }
