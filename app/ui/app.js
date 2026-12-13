@@ -7,6 +7,7 @@ const ROUTES = [
   { hash: "#/invest", label: "Invest", icon: "\uD83D\uDCC8", module: "./invest.js" },
   { hash: "#/gym", label: "Gym", icon: "\u{1F3CB}", module: "./gym.js" },
   { hash: "#/health", label: "Health", icon: "\u2764", module: "./health.js" },
+  { hash: "#/bills", label: "Bills", icon: "\u{1F9FE}", module: "./bills.js" },
 ];
 
 const view = document.getElementById("view");
