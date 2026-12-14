@@ -16,8 +16,14 @@ pub fn reconcile(existing: &[Txn], lines: &[StatementLine], period: (Date, Date)
     let mut seen: HashSet<String> = out.iter().filter_map(|t| t.line_key.clone()).collect();
     let accounts: HashSet<&str> = lines.iter().map(|l| l.account.as_str()).collect();
 
+    // Two identical rows in one statement (same-day ATM withdrawals) are two spends;
+    // number repeats so the dedupe key only skips rows already imported.
+    let mut repeats: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for line in lines {
-        let key = line.key();
+        let base = line.key();
+        let n = repeats.entry(base.clone()).or_default();
+        let key = if *n == 0 { base } else { format!("{base}#{n}") };
+        *n += 1;
         if !seen.insert(key.clone()) {
             continue; // already imported
         }
@@ -117,6 +123,15 @@ mod tests {
             status: Status::Provisional,
             line_key: None,
         }
+    }
+
+    #[test]
+    fn identical_rows_are_both_kept_and_reimport_is_noop() {
+        let atm = line(6, 50_000, None);
+        let once = reconcile(&[], &[atm.clone(), atm.clone()], period());
+        assert_eq!(once.len(), 2);
+        let twice = reconcile(&once, &[atm.clone(), atm], period());
+        assert_eq!(twice.len(), 2);
     }
 
     #[test]
