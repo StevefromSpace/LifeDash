@@ -11,7 +11,7 @@ use axum::{
 use lifedash_core::{
     money::Status,
     reconcile::reconcile,
-    statement::{parse, pdf_words},
+    statement::{account_fits_bank, bank_code, bank_name, parse, pdf_words},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -51,7 +51,21 @@ async fn import(
         let bad = |e: lifedash_core::statement::ImportError| {
             ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, e.to_string())
         };
-        let stmt = parse(&pdf_words(&pdf, &password).map_err(bad)?, &account).map_err(bad)?;
+        let words = pdf_words(&pdf, &password).map_err(bad)?;
+        // Importing bank X into account Y silently corrupts both balances, so refuse it.
+        if let Some(code) = bank_code(&words)
+            && !account_fits_bank(&account, &code)
+        {
+            return Err(ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!(
+                    "This is a {} statement, but you picked the account \"{account}\". Pick the {} account and import again.",
+                    bank_name(&code),
+                    bank_name(&code)
+                ),
+            ));
+        }
+        let stmt = parse(&words, &account).map_err(bad)?;
         let existing: Vec<_> = s
             .list_between(stmt.from, stmt.to)?
             .into_iter()

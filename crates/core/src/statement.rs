@@ -403,6 +403,65 @@ fn rows(words: &[Word]) -> (Option<Header>, Vec<Row>) {
     (head, out)
 }
 
+/// Bank code (first 4 letters of the IFSC) of the statement's own account. The account
+/// block sits above the table, so the first IFSC in reading order is ours, not a payee's.
+pub fn bank_code(words: &[Word]) -> Option<String> {
+    let mut sorted: Vec<&Word> = words.iter().collect();
+    sorted.sort_by(|a, b| {
+        a.page
+            .cmp(&b.page)
+            .then(b.y.total_cmp(&a.y))
+            .then(a.x.total_cmp(&b.x))
+    });
+    let ifsc = sorted.iter().find_map(|w| {
+        let t = w.text.as_bytes();
+        t.windows(11)
+            .find(|c| {
+                c[..4].iter().all(u8::is_ascii_uppercase)
+                    && c[4] == b'0'
+                    && c[5..].iter().all(u8::is_ascii_alphanumeric)
+            })
+            .map(|c| String::from_utf8_lossy(&c[..4]).into_owned())
+    });
+    // SBI's PDF prints no IFSC, only the bank's name.
+    ifsc.or_else(|| {
+        sorted.iter().find_map(|w| {
+            let t = w.text.to_uppercase();
+            [
+                ("STATE BANK OF INDIA", "SBIN"),
+                ("BANK OF BARODA", "BARB"),
+                ("KERALA GRAMIN", "KLGB"),
+            ]
+            .iter()
+            .find(|(name, _)| t.contains(name))
+            .map(|(_, code)| (*code).to_string())
+        })
+    })
+}
+
+/// Does an account the owner named `account` plausibly belong to bank `code`?
+/// Unknown codes pass: other banks are not blocked, just not checked.
+pub fn account_fits_bank(account: &str, code: &str) -> bool {
+    let a = account.to_uppercase();
+    let names: &[&str] = match code {
+        "SBIN" => &["SBI", "STATE BANK"],
+        "BARB" => &["BARODA", "BOB"],
+        "KLGB" => &["GRAMIN", "KGB", "KERALA"],
+        _ => return true,
+    };
+    names.iter().any(|n| a.contains(n))
+}
+
+/// Human name for the bank codes we check.
+pub fn bank_name(code: &str) -> &str {
+    match code {
+        "SBIN" => "SBI",
+        "BARB" => "Bank of Baroda",
+        "KLGB" => "Kerala Gramin Bank",
+        c => c,
+    }
+}
+
 /// Turn the words of one statement into lines for `account`, checked against the balances.
 pub fn parse(words: &[Word], account: &str) -> Result<Statement, ImportError> {
     let (head, rows) = rows(words);
@@ -541,6 +600,26 @@ mod tests {
             w(1, 447.0, y, "Credit"),
             w(1, 509.0, y, "Balance"),
         ]
+    }
+
+    #[test]
+    fn bank_code_prefers_own_ifsc_over_payee() {
+        // Own account block on top of page 1, a payee's IFSC lower down.
+        let ws = vec![
+            w(1, 40.0, 700.0, "IFSC: KLGB0040123"),
+            w(1, 40.0, 300.0, "UPI/SBIN0001234/x"),
+        ];
+        assert_eq!(bank_code(&ws).as_deref(), Some("KLGB"));
+        assert_eq!(
+            bank_code(&[w(1, 40.0, 700.0, "Thank you for banking with State Bank of India")])
+                .as_deref(),
+            Some("SBIN")
+        );
+        assert_eq!(bank_code(&[w(1, 40.0, 700.0, "hello")]), None);
+        assert!(account_fits_bank("Kerala Gramin Bank", "KLGB"));
+        assert!(!account_fits_bank("SBI", "KLGB"));
+        assert!(account_fits_bank("BoB savings", "BARB"));
+        assert!(account_fits_bank("Anything", "HDFC"));
     }
 
     /// SBI shape: narration starts on the dated row and continues below it.
@@ -682,6 +761,7 @@ mod tests {
                 println!("p{} x{:.0} y{:.0} {kind}", w.page, w.x, w.y);
             }
         }
+        println!("bank code {:?}", bank_code(&words));
         let s = parse(&words, "X").unwrap();
         let (dr, cr): (Vec<_>, Vec<_>) = s
             .lines

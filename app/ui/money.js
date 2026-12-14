@@ -64,7 +64,7 @@ const TEMPLATE = `
     </form>
     <form id="import-form" class="stack check-form">
       <h3 class="sub-title">Import bank statement (PDF)</h3>
-      <label for="import-file">Statement from SBI or Bank of Baroda, into the account picked above</label>
+      <label for="import-file">Statement from SBI, Bank of Baroda or Kerala Gramin Bank. Pick the matching account above</label>
       <input id="import-file" type="file" accept="application/pdf" required>
       <label for="import-pw">PDF password (if any)</label>
       <input id="import-pw" type="password" autocomplete="off">
@@ -189,7 +189,7 @@ function editDialog(t) {
 }
 
 function txnRow(t) {
-  const label = `${t.date.slice(8)} · ${t.category || "Needs review"} · ${t.account}${t.income_source ? " · " + t.income_source : ""}`;
+  const label = `${t.date.slice(8)} · ${t.category || "Uncategorised"} · ${t.account}${t.income_source ? " · " + t.income_source : ""}`;
   const el = li(label, `${t.credit ? "+" : "\u2212"}${money(t.amount_minor)}`, t.status === "needs_review" ? "due-soon" : "");
   el.lastChild.className = "amt";
   const edit = h("button", { type: "button", class: "link-btn", text: "Edit", "aria-label": `Edit ${label}`, onclick: () => editDialog(t) });
@@ -245,7 +245,7 @@ async function load() {
 
   const byCat = new Map();
   for (const t of spend) {
-    const c = t.category || "Needs review";
+    const c = t.category || "Uncategorised";
     byCat.set(c, (byCat.get(c) || 0) + t.amount_minor);
   }
   const cats = [...byCat].sort((a, b) => b[1] - a[1]);
@@ -265,7 +265,7 @@ async function load() {
   $("review-note").textContent = `${review} entr${review === 1 ? "y needs" : "ies need"} a check.`;
   monthTxns = txns;
   // Categories seen this month (typed names that aren't categories yet count too).
-  fillFilter("f-cat", [...new Set(txns.map((t) => t.category || "Needs review"))].sort(), "All categories");
+  fillFilter("f-cat", [...new Set(txns.map((t) => t.category || "Uncategorised"))].sort(), "All categories");
   renderTxns();
 }
 
