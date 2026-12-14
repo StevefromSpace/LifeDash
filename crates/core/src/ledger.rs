@@ -259,6 +259,21 @@ impl Store {
         Ok(())
     }
 
+    /// Sets the starting balance of an existing account. Activity before `opening_date` stops counting.
+    pub fn set_opening(
+        &self,
+        name: &str,
+        opening_minor: i64,
+        opening_date: Date,
+    ) -> Result<(), LedgerError> {
+        let name = self.account_name(name)?;
+        self.conn.execute(
+            "UPDATE money_account SET opening_minor = ?1, opening_date = ?2 WHERE name = ?3",
+            params![opening_minor, opening_date.to_string(), name],
+        )?;
+        Ok(())
+    }
+
     /// Accounts with balance = opening + credits - debits + transfers in - transfers out,
     /// counting only activity on or after the opening date.
     pub fn accounts(&self) -> Result<Vec<Account>, LedgerError> {
@@ -798,6 +813,24 @@ mod tests {
         assert_eq!(y.total.spend_minor, 35_000);
         assert_eq!(s.year_summary(2026).unwrap().total, Totals::default());
         assert_eq!(s.month_totals(2027, 2).unwrap().spend_minor, 5_000);
+    }
+
+    #[test]
+    fn set_opening_moves_start_and_ignores_older_activity() {
+        let (_d, mut s) = store();
+        s.add_quick_entry(date(2026, 12, 30), "Food(100)", Some("SBI"), None, None)
+            .unwrap();
+        s.add_quick_entry(date(2027, 1, 2), "Food(40)", Some("SBI"), None, None)
+            .unwrap();
+        s.set_opening("sbi", 500_000, date(2027, 1, 1)).unwrap();
+        let sbi = s
+            .accounts()
+            .unwrap()
+            .into_iter()
+            .find(|a| a.name == "SBI")
+            .unwrap();
+        assert_eq!(sbi.balance_minor, 500_000 - 4_000);
+        assert!(s.set_opening("Nope", 1, date(2027, 1, 1)).is_err());
     }
 
     #[test]

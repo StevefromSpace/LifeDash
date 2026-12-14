@@ -1,6 +1,8 @@
 // Year view: per-month income / spend / invested / saved, totals, and the carry-over from last year.
 import { api, money, isoDay } from "./api.js";
 import { h, field, guarded } from "./money-ui.js";
+import { barChart } from "./charts.js";
+import { toCsv, download } from "./money-tools.js";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const COLS = [["income_minor", "Income"], ["spend_minor", "Spent"], ["invested_minor", "Invested"], ["saved_minor", "Saved"]];
@@ -35,9 +37,19 @@ export async function renderYear(host, year = Number(isoDay(new Date()).slice(0,
       await renderYear(host, year);
     });
   };
+  const spent = y.months.map((m, i) => ({ x: MONTHS[i], y: m.spend_minor / 100 }));
+  const rupee = (v) => money(Math.round(v * 100));
+  const csv = h("button", {
+    class: "btn btn-quiet", type: "button", text: `Download ${year} as CSV`,
+    onclick: () => guarded(err, async () =>
+      download(`lifedash-${year}.csv`, toCsv(await api(`/api/txns?from=${year}-01-01&to=${year}-12-31`)))),
+  });
   host.replaceChildren(
     yearIn,
+    h("h3", { class: "sub-title", text: "Spent per month" }),
+    barChart(spent.some((p) => p.y) ? spent : [], { label: `Spending per month in ${year}`, fmt: rupee }),
     table(y),
+    csv,
     h("p", { class: "muted", text: `Own earnings (side income): ${money(y.total.own_minor)}. Saved = income \u2212 spent \u2212 invested; transfers and investments never count as spend.` }),
     h("p", { class: "big-number", text: money(y.closing_minor) }),
     h("p", { class: "muted", text: `Carried-over total at the end of ${year} (carry-in + saved).` }),

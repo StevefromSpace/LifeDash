@@ -208,6 +208,10 @@ dialog::backdrop { background: rgba(29, 22, 49, 0.45); }
 .txn-list .note { grid-column: 1 / -1; font-size: 0.85rem; color: var(--muted); }
 .txn-list .actions { display: flex; gap: var(--s1); }
 .cat-row { align-items: baseline; }
+.filters { margin-bottom: var(--s1); }
+.filters .field { flex: 1 1 9rem; min-width: 0; }
+.check-form { margin-top: var(--s2); padding-top: var(--s2); border-top: 2px solid var(--line); }
+.ok { color: var(--area-ink); font-weight: 650; }
 .aliases { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .table-wrap { overflow-x: auto; }
 .year-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 0.9rem; }

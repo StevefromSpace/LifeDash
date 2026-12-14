@@ -4,7 +4,7 @@ mod api;
 
 use axum::{
     Router,
-    extract::Request,
+    extract::{Request, State},
     http::{HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -42,25 +42,43 @@ fn db_path() -> PathBuf {
         })
 }
 
+/// Extra allowed host name, e.g. the laptop's Tailscale name `laptop.tail1234.ts.net`, so the
+/// phone can reach us through `tailscale serve` (which proxies to 127.0.0.1 over the tailnet).
+fn extra_host() -> Option<String> {
+    std::env::var("LIFEDASH_HOST")
+        .ok()
+        .map(|h| h.trim().to_ascii_lowercase())
+        .filter(|h| !h.is_empty())
+}
+
 /// Blocks DNS-rebinding: a hostile page can't reach us through its own domain name.
-async fn local_host_only(req: Request, next: Next) -> Response {
+async fn local_host_only(
+    State(extra): State<Option<String>>,
+    req: Request,
+    next: Next,
+) -> Response {
     let host = req
         .headers()
         .get(header::HOST)
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
     let name = host.rsplit_once(':').map_or(host, |(n, _)| n);
-    if name == "127.0.0.1" || name == "localhost" {
+    if name == "127.0.0.1"
+        || name == "localhost"
+        || extra
+            .as_deref()
+            .is_some_and(|e| name.eq_ignore_ascii_case(e))
+    {
         next.run(req).await
     } else {
         (StatusCode::MISDIRECTED_REQUEST, "bad host").into_response()
     }
 }
 
-fn app(ui: PathBuf, state: api::AppState) -> Router {
+fn app(ui: PathBuf, state: api::AppState, extra_host: Option<String>) -> Router {
     api::routes(state)
         .fallback_service(ServeDir::new(ui))
-        .layer(middleware::from_fn(local_host_only))
+        .layer(middleware::from_fn_with_state(extra_host, local_host_only))
         .layer(SetResponseHeaderLayer::overriding(
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static(CSP),
@@ -142,8 +160,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let store = Store::open_keyed(&db)?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
     spawn_backups(db.clone());
+    let extra = extra_host();
     println!("LifeDash running at http://{addr} (data: {})", db.display());
-    axum::serve(listener, app(ui_dir(), api::AppState::new(store))).await?;
+    if let Some(h) = &extra {
+        println!("Also accepting host {h} (phone via tailscale serve)");
+    }
+    axum::serve(listener, app(ui_dir(), api::AppState::new(store), extra)).await?;
     Ok(())
 }
 
@@ -156,7 +178,11 @@ mod tests {
     fn test_app() -> (tempfile::TempDir, Router) {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open_keyed(&dir.path().join("t.db")).unwrap();
-        let app = app(ui_dir(), api::AppState::new(store));
+        let app = app(
+            ui_dir(),
+            api::AppState::new(store),
+            Some("laptop.tail1234.ts.net".into()),
+        );
         (dir, app)
     }
 
@@ -215,7 +241,12 @@ mod tests {
     #[tokio::test]
     async fn rejects_foreign_host() {
         let (_d, app) = test_app();
-        for host in ["evil.example:3000", "127.0.0.1.evil.example", ""] {
+        for host in [
+            "evil.example:3000",
+            "127.0.0.1.evil.example",
+            "",
+            "laptop.tail1234.ts.net.evil.example",
+        ] {
             let res = app
                 .clone()
                 .oneshot(get("/api/txns?from=2026-01-01&to=2026-01-02", host))
@@ -223,5 +254,10 @@ mod tests {
                 .unwrap();
             assert_eq!(res.status(), StatusCode::MISDIRECTED_REQUEST, "{host}");
         }
+        let res = app
+            .oneshot(get("/", "Laptop.tail1234.ts.net"))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 200, "configured Tailscale host is allowed");
     }
 }

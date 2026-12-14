@@ -3,6 +3,7 @@ import { $, api, money, isoDay } from "./api.js";
 import { h, field, select, guarded, rupees } from "./money-ui.js";
 import { renderSetup } from "./money-setup.js";
 import { renderYear } from "./money-year.js";
+import { matches, toCsv, download, balanceVerdict } from "./money-tools.js";
 
 const SIDE_INCOME = "Side income";
 const ACCOUNT_KEY = "lifedash.money.account";
@@ -52,10 +53,26 @@ const TEMPLATE = `
   <section class="card" aria-labelledby="acc-title">
     <h2 id="acc-title">Accounts</h2>
     <ul class="list" id="accounts"></ul>
+    <form id="check-form" class="stack check-form">
+      <h3 class="sub-title">Balance check</h3>
+      <label for="check-account">Account</label>
+      <select id="check-account"></select>
+      <label for="check-amount">Balance your bank / wallet shows (rupees)</label>
+      <input id="check-amount" inputmode="decimal" autocomplete="off" required>
+      <button class="btn" type="submit">Check</button>
+      <p id="check-result" role="status" aria-live="polite"></p>
+    </form>
   </section>
   <section class="card card-wide" aria-labelledby="txn-title">
     <h2 id="txn-title">Entries</h2>
     <p class="muted" id="review-note" hidden></p>
+    <div class="row filters">
+      <div class="field"><label for="f-q">Search</label><input id="f-q" type="search" autocomplete="off" placeholder="swiggy, 198, rent"></div>
+      <div class="field"><label for="f-cat">Category</label><select id="f-cat"></select></div>
+      <div class="field"><label for="f-acc">Account</label><select id="f-acc"></select></div>
+      <button class="btn btn-quiet" type="button" id="csv-month">Download CSV</button>
+    </div>
+    <p class="muted" id="filter-total" role="status"></p>
     <ul class="list txn-list" id="txns"></ul>
   </section>
   <details class="card card-wide" id="year-box"><summary>Year summary</summary><div id="year-body"></div></details>
@@ -64,6 +81,7 @@ const TEMPLATE = `
 <dialog id="edit-dialog" aria-labelledby="edit-title"></dialog>`;
 
 let meta = { categories: [], accounts: [], sources: [] };
+let monthTxns = [];
 
 function monthRange() {
   const [y, m] = $("month").value.split("-").map(Number);
@@ -91,6 +109,17 @@ async function loadMeta() {
   sel.value = names.includes(saved) ? saved : names[0] || "";
   $("entry-source").replaceChildren(...sources.map((n) => h("option", { value: n, text: n })));
   $("cat-names").replaceChildren(...categories.map((c) => h("option", { value: c.name })));
+  fillFilter("f-acc", names, "All accounts");
+  const chk = $("check-account").value;
+  $("check-account").replaceChildren(...names.map((n) => h("option", { value: n, text: n })));
+  if (names.includes(chk)) $("check-account").value = chk;
+}
+
+/** Replaces a filter <select>'s options, keeping the current choice if it still exists. */
+function fillFilter(id, names, allLabel) {
+  const v = $(id).value;
+  $(id).replaceChildren(h("option", { value: "", text: allLabel }), ...names.map((n) => h("option", { value: n, text: n })));
+  $(id).value = names.includes(v) ? v : "";
 }
 
 /** Names typed in the entry that are neither categories nor aliases. */
@@ -225,7 +254,42 @@ async function load() {
   const review = txns.filter((t) => t.status === "needs_review").length;
   $("review-note").hidden = review === 0;
   $("review-note").textContent = `${review} entr${review === 1 ? "y needs" : "ies need"} a check.`;
-  $("txns").replaceChildren(...(txns.length ? [...txns].reverse().map(txnRow) : [li("No entries this month", "")]));
+  monthTxns = txns;
+  // Categories seen this month (typed names that aren't categories yet count too).
+  fillFilter("f-cat", [...new Set(txns.map((t) => t.category || "Needs review"))].sort(), "All categories");
+  renderTxns();
+}
+
+function filters() {
+  return { q: $("f-q").value, category: $("f-cat").value, account: $("f-acc").value };
+}
+
+function renderTxns() {
+  const f = filters();
+  const shown = monthTxns.filter((t) => matches(t, f));
+  const filtered = f.q.trim() || f.category || f.account;
+  const net = shown.reduce((s, t) => s + (t.credit ? t.amount_minor : -t.amount_minor), 0);
+  $("filter-total").textContent = filtered ? `${shown.length} of ${monthTxns.length} entries · net ${net < 0 ? "\u2212" : "+"}${money(Math.abs(net))}` : "";
+  const empty = monthTxns.length ? "Nothing matches these filters" : "No entries this month";
+  $("txns").replaceChildren(...(shown.length ? [...shown].reverse().map(txnRow) : [li(empty, "")]));
+}
+
+function checkBalance(e) {
+  e.preventDefault();
+  const out = $("check-result");
+  const raw = $("check-amount").value.replace(/[,\s\u20B9]/g, "");
+  if (!/^-?\d+(\.\d{1,2})?$/.test(raw)) {
+    out.className = "error";
+    out.textContent = "Type the balance like 12500 or 12500.50";
+    return;
+  }
+  const [rs, ps = ""] = raw.replace("-", "").split(".");
+  const bank = (raw.startsWith("-") ? -1 : 1) * (Number(rs) * 100 + Number(ps.padEnd(2, "0")));
+  const acc = meta.accounts.find((a) => a.name === $("check-account").value);
+  if (!acc) return;
+  const v = balanceVerdict(acc.balance_minor, bank, money);
+  out.className = v.ok ? "ok" : "error";
+  out.textContent = `${acc.name}: app ${money(acc.balance_minor)}, bank ${money(bank)}. ${v.text}`;
 }
 
 export async function render(view) {
@@ -234,6 +298,9 @@ export async function render(view) {
   $("month").value = isoDay(now).slice(0, 7);
   $("entry-date").value = isoDay(now);
   $("month").onchange = load;
+  for (const id of ["f-q", "f-cat", "f-acc"]) $(id).oninput = renderTxns;
+  $("check-form").onsubmit = checkBalance;
+  $("csv-month").onclick = () => download(`lifedash-${$("month").value}.csv`, toCsv(monthTxns.filter((t) => matches(t, filters()))));
   await loadMeta();
   const refreshAll = async () => {
     await loadMeta();

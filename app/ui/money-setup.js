@@ -55,7 +55,16 @@ function accountsPart(accounts, onChange) {
   const opening = field("su-acc-open", "Opening balance (rupees)", h("input", { inputmode: "decimal", value: "0", required: true }));
   const date = field("su-acc-date", "Opening date", h("input", { type: "date", required: true }));
   date.lastChild.value = isoDay(new Date());
+  const which = field("su-start-acc", "Account", select(accounts.map((a) => a.name)));
+  const startAmt = field("su-start-amt", "Balance at the start of that day (rupees)", h("input", { inputmode: "decimal", required: true }));
+  const startDay = field("su-start-date", "From date", h("input", { type: "date", required: true }));
+  const now = new Date(); // in December, default to the coming 1 January
+  startDay.lastChild.value = now.getMonth() === 11 ? `${now.getFullYear() + 1}-01-01` : isoDay(now);
   return h("div", { class: "stack" }, h("h3", { class: "sub-title", text: "Accounts and wallets" }), list,
+    form("Set starting balance (entries before the date stop counting)", [which, startAmt, startDay],
+      () => post("/api/money/accounts/opening", {
+        name: which.lastChild.value, opening: startAmt.lastChild.value, opening_date: startDay.lastChild.value,
+      }), onChange),
     form("Add an account", [name, kind, opening, date], () => post("/api/money/accounts", {
       name: name.lastChild.value, kind: kind.lastChild.value,
       opening: opening.lastChild.value, opening_date: date.lastChild.value,

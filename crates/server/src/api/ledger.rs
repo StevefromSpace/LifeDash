@@ -25,6 +25,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/money/aliases/delete", post(delete_alias))
         .route("/api/money/income-sources", get(income_sources))
         .route("/api/money/accounts", get(accounts).post(add_account))
+        .route("/api/money/accounts/opening", post(set_opening))
         .route("/api/money/transfers", get(transfers).post(add_transfer))
         .route("/api/money/transfers/{id}/delete", post(delete_transfer))
         .route("/api/money/budgets", get(budgets).post(set_budget))
@@ -203,6 +204,26 @@ async fn add_account(
         .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "opening balance like 1500.50"))?;
     with_store(&st, move |s| {
         s.add_account(&r.name, &r.kind, opening, r.opening_date)?;
+        Ok(json!({ "ok": true }))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct OpeningReq {
+    name: String,
+    opening: String,
+    opening_date: Date,
+}
+
+async fn set_opening(
+    State(st): State<AppState>,
+    Json(r): Json<OpeningReq>,
+) -> Result<Json<Value>, ApiError> {
+    let opening = ledger::parse_signed_minor(&r.opening)
+        .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "opening balance like 1500.50"))?;
+    with_store(&st, move |s| {
+        s.set_opening(&r.name, opening, r.opening_date)?;
         Ok(json!({ "ok": true }))
     })
     .await
@@ -477,6 +498,17 @@ mod tests {
             (bal("SBI"), bal("Cash")),
             (50_000 - 30_000, 30_000 - 12_050)
         );
+
+        let o = post(
+            "/api/money/accounts/opening",
+            json!({ "name": "Cash", "opening": "1000", "opening_date": "2027-01-01" }),
+        );
+        assert_eq!(send(&app, o).await.0, 200);
+        let o = post(
+            "/api/money/accounts/opening",
+            json!({ "name": "Nope", "opening": "1", "opening_date": "2027-01-01" }),
+        );
+        assert_eq!(send(&app, o).await.0, 400);
 
         let b = post(
             "/api/money/budgets",

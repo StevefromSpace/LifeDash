@@ -43,11 +43,14 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 ```
 
 ## Current status
-- **Branch:** `website-money` (PR #2, stacked on PR #1 `phase-0-core`). **Website MVP done 2026-12-13**: Today, Money, Bills/IOUs, Invest, Gym (with weight), Goals, Tasks/Notes/Reading, daily backups, Windows autostart. 61 core + 15 server tests.
+- **Branch:** `website-money` (PR #2, stacked on PR #1 `phase-0-core`). **Website MVP done 2026-12-13**: Today, Money, Bills/IOUs, Invest, Gym (with weight), Goals, Tasks/Notes/Reading, daily backups, Windows autostart. 62 core + 15 server tests (2026-12-14).
 - **Install/update on Windows:** `powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1` (release build to `%LOCALAPPDATA%\LifeDash\lifedash-server.exe`, scheduled task `LifeDash` at logon, hidden via `conhost --headless`). Re-run after `git pull`. UI is served from the repo's `app/ui` (path baked at build), so the repo must stay in place.
 - **Data:** `%APPDATA%\LifeDash\lifedash.db` + `lifedash.db.key`. Daily backup (hourly check) to `%APPDATA%\LifeDash\backups\lifedash-YYYY-MM-DD.db` + a key copy; keeps 14. Restore = copy a backup + key back as `lifedash.db`/`lifedash.db.key` with the server stopped.
 - **Windows (website) build needs Strawberry Perl** on PATH (vendored OpenSSL for SQLCipher); installed system-wide via winget. Git Bash's perl fails with `Can't locate Locale/Maketext/Simple.pm`.
 - **Android APK is built on GitHub, not locally** (decided 2026-12-12). Cross-compiling OpenSSL for Android on Windows needs a Unix perl + `make` (Strawberry is rejected: "Please use a perl matching the building platform"). Workflow `.github/workflows/android.yml` builds a debug arm64 APK on ubuntu and uploads artifact `lifedash-debug-apk`. Install: `gh run download -n lifedash-debug-apk` then `adb install -r <apk>`. Phone: Samsung Galaxy A16 (SM-A166P), USB debugging on. If local Android builds are ever needed: install MSYS2 (perl + make).
+- **Owner priority (2026-12-13): Money first.** Finish Money before touching other modules. Owner starts using the app **2026-12-30** to be ready for real use from **2027-01-01**.
+- **Parked:** AMFI mutual-fund NAV auto-valuation is on branch `invest-nav` (pushed, no PR, gate never ran because the laptop ran out of memory). Resume after Money: run fmt/clippy/test one cargo at a time, try a real refresh, open a PR. Then FD auto-value + CAS PDF import.
+- **Phone access (website):** `scripts\phone-access.ps1` sets up `tailscale serve` (HTTPS, tailnet only, server stays on 127.0.0.1) and sets user env `LIFEDASH_HOST=<laptop>.ts.net` so the Host check accepts it. Needs Tailscale installed + signed in on laptop and phone (not installed yet as of 2026-12-14). The laptop must be on.
 - **Waiting on the user:** masked statement + SMS samples from **Kerala Gramin Bank, SBI and Bank of Baroda**.
 
 ## Next steps
@@ -62,6 +65,14 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 7. Sync per `docs/sync-design.md` (laptop server is a sync peer). Open points: `reconcile` must be order-independent, and a new migration is needed (`user_hlc`, `extra_json`, `sync_*`).
 
 ## Log
+### 2026-12-14 (money: finish list)
+- **Starting balance** for existing accounts: `Store::set_opening` + `POST /api/money/accounts/opening {name, opening, opening_date}`; Setup form defaults to the coming 1 January in December. Activity before the date stops counting.
+- **Balance check** on the Accounts card: type what the bank shows, get match / "₹X more/less, probably a missing spend/income". UI-only, no adjustment entry (owner fixes the missing entry instead).
+- **Entries filters:** search (category/account/note/bank text/amount), category (from this month's entries, so typed-unknown names work), account; shows "n of m · net". Client-side over the loaded month.
+- **CSV export:** "Download CSV" (month, honours filters) and "Download <year> as CSV" in Year summary. `app/ui/money-tools.js` (`matches`, `toCsv` with Excel formula guard + UTF-8 BOM, `balanceVerdict`), tests `node --test app/ui/money-tools.test.mjs`.
+- **Spent-per-month bar chart** in Year summary (existing `barChart`).
+- **Phone:** `LIFEDASH_HOST` env adds one allowed Host (tested: exact match only, `x.ts.net.evil.example` rejected). `scripts/phone-access.ps1`.
+- Still missing for Money: bank statement import (samples), Android app + SMS.
 ### 2026-12-13 (Vivid redesign)
 - Owner said the old dark UI felt "abandoned in 2015". New look **Vivid** (owner's pick): light background, colour per area (`[data-area]` on `<body>`: today teal, money green, gym orange, invest blue, bills pink, tasks violet, goals yellow), 2px ink borders, hard shadows, Bricolage Grotesque font (self-hosted, `app/ui/fonts/`). Nav: bottom bar on phones, sidebar ≥900px.
 - **Global quick-add box** at the top of every page (`app/ui/quick.js`): `198 food swiggy` → money entry (extra words become the txn note; `add_quick_entry` gained a `note` param), `70.4kg` → weight, `todo pay rent tomorrow` → task. Money page keeps its own form (account/date pickers).
