@@ -303,22 +303,49 @@ function checkBalance(e) {
 
 async function importStatement(e) {
   e.preventDefault();
-  const out = $("import-result");
   const file = $("import-file").files[0];
-  if (!file) return;
+  if (file) await runImport(file, $("import-pw").value, $("check-account").value);
+}
+
+// After every import the app's balance on the statement's last day must equal the bank's.
+async function runImport(file, password, account) {
+  const out = $("import-result");
   out.className = "";
   out.textContent = "Reading statement…";
   try {
-    const r = await api(`/api/import/statement?account=${encodeURIComponent($("check-account").value)}`, {
+    const r = await api(`/api/import/statement?account=${encodeURIComponent(account)}`, {
       method: "POST",
       body: file,
-      headers: { "content-type": "application/pdf", "x-pdf-password": $("import-pw").value },
+      headers: { "content-type": "application/pdf", "x-pdf-password": password },
     });
-    out.className = "ok";
-    out.textContent = `${r.account} ${r.from} to ${r.to}: ${r.lines} lines, ${r.added} new, ${r.matched} matched your entries` +
-      (r.needs_review ? `, ${r.needs_review} need review` : "") + `. Statement closing balance ${money(r.closing_minor)}.`;
     $("import-form").reset();
     await load();
+    const summary = `${r.account} ${r.from} to ${r.to}: ${r.lines} lines, ${r.added} new, ${r.matched} matched your entries` +
+      (r.needs_review ? `, ${r.needs_review} need review` : "") + ".";
+    if (r.balance_ok) {
+      out.className = "ok";
+      out.textContent = `${summary} Balance matches the bank: ${money(r.closing_minor)} on ${r.to}.`;
+      return;
+    }
+    out.className = "error";
+    const diff = (r.app_balance_minor ?? 0) - r.closing_minor;
+    out.replaceChildren(
+      `${summary} BALANCE DOES NOT MATCH on ${r.to}: bank ${money(r.closing_minor)}, app ${money(r.app_balance_minor ?? 0)} (off by ${money(diff)}). `,
+      r.account_starts > r.from
+        ? `This account starts on ${r.account_starts}, after the statement begins. `
+        : "Check hand-typed or 'needs review' entries in this period, or fix the starting balance. ",
+      h("button", {
+        class: "btn", type: "button",
+        text: `Start ${r.account} at ${money(r.opening_minor)} on ${r.from} (from this statement) and re-check`,
+        onclick: async () => {
+          await api("/api/money/accounts/opening", {
+            method: "POST",
+            json: { name: r.account, opening: (r.opening_minor / 100).toFixed(2), opening_date: r.from },
+          });
+          await runImport(file, password, account);
+        },
+      }),
+    );
   } catch (err) {
     out.className = "error";
     out.textContent = err.message;

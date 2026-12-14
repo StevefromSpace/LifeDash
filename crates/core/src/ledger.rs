@@ -277,17 +277,22 @@ impl Store {
     /// Accounts with balance = opening + credits - debits + transfers in - transfers out,
     /// counting only activity on or after the opening date.
     pub fn accounts(&self) -> Result<Vec<Account>, LedgerError> {
+        self.accounts_on("9999-12-31")
+    }
+
+    /// Same as `accounts`, but balances as they stood at the end of `day` (YYYY-MM-DD).
+    pub fn accounts_on(&self, day: &str) -> Result<Vec<Account>, LedgerError> {
         let mut stmt = self.conn.prepare(
             "SELECT a.name, a.kind, a.opening_minor, a.opening_date, a.opening_minor \
              + COALESCE((SELECT SUM(CASE t.direction WHEN 'credit' THEN t.amount_minor ELSE -t.amount_minor END) \
-                 FROM txn t WHERE t.account = a.name COLLATE NOCASE AND t.deleted = 0 AND t.date >= a.opening_date), 0) \
+                 FROM txn t WHERE t.account = a.name COLLATE NOCASE AND t.deleted = 0 AND t.date >= a.opening_date AND t.date <= ?1), 0) \
              + COALESCE((SELECT SUM(m.amount_minor) FROM money_transfer m \
-                 WHERE m.to_account = a.name AND m.deleted = 0 AND m.date >= a.opening_date), 0) \
+                 WHERE m.to_account = a.name AND m.deleted = 0 AND m.date >= a.opening_date AND m.date <= ?1), 0) \
              - COALESCE((SELECT SUM(m.amount_minor) FROM money_transfer m \
-                 WHERE m.from_account = a.name AND m.deleted = 0 AND m.date >= a.opening_date), 0) \
+                 WHERE m.from_account = a.name AND m.deleted = 0 AND m.date >= a.opening_date AND m.date <= ?1), 0) \
              FROM money_account a ORDER BY a.rowid",
         )?;
-        let rows = stmt.query_map([], |r| {
+        let rows = stmt.query_map([day], |r| {
             Ok(Account {
                 name: r.get(0)?,
                 kind: r.get(1)?,
@@ -831,6 +836,16 @@ mod tests {
             .unwrap();
         assert_eq!(sbi.balance_minor, 500_000 - 4_000);
         assert!(s.set_opening("Nope", 1, date(2027, 1, 1)).is_err());
+        let on = |d: &str| {
+            s.accounts_on(d)
+                .unwrap()
+                .into_iter()
+                .find(|a| a.name == "SBI")
+                .unwrap()
+                .balance_minor
+        };
+        assert_eq!(on("2027-01-01"), 500_000);
+        assert_eq!(on("2027-01-02"), 496_000);
     }
 
     #[test]

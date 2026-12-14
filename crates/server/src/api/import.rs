@@ -73,7 +73,17 @@ async fn import(
             .filter(|t| t.status == Status::NeedsReview)
             .count();
         s.upsert_many(&changed)?;
+        // The whole point: after import the app must show what the bank shows.
+        let acc = s
+            .accounts_on(&stmt.to.to_string())?
+            .into_iter()
+            .find(|a| a.name == account);
+        let app_balance = acc.as_ref().map(|a| a.balance_minor);
+        let starts = acc.map(|a| a.opening_date).unwrap_or_default();
         Ok(json!({
+            "app_balance_minor": app_balance,
+            "balance_ok": app_balance == Some(stmt.closing_minor),
+            "account_starts": starts,
             "account": account,
             "from": stmt.from.to_string(),
             "to": stmt.to.to_string(),
