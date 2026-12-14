@@ -33,6 +33,89 @@ pub fn routes() -> Router<AppState> {
         .route("/api/money/budgets", get(budgets).post(set_budget))
         .route("/api/money/year", get(year).post(set_carry))
         .route("/api/money/summary", get(summary))
+        .route("/api/money/pots", get(pots))
+        .route("/api/money/pots/fill", post(fill_pots))
+        .route("/api/money/pots/move", post(move_pot))
+}
+
+fn pot_json(p: &lifedash_core::pots::Pots) -> Value {
+    let pots: Vec<Value> = p
+        .pots
+        .iter()
+        .map(|x| {
+            json!({ "name": x.name, "plan_minor": x.plan_minor, "balance_minor": x.balance_minor,
+                    "spent_minor": x.spent_minor, "covered_minor": x.covered_minor })
+        })
+        .collect();
+    json!({ "pots": pots, "to_fill_minor": p.to_fill_minor, "safe_minor": p.safe_minor })
+}
+
+async fn pots(
+    State(st): State<AppState>,
+    Query(q): Query<MonthQ>,
+) -> Result<Json<Value>, ApiError> {
+    month_ok(&q.month)?;
+    with_store(&st, move |s| Ok(pot_json(&s.pots(&q.month)?))).await
+}
+
+#[derive(Deserialize)]
+struct FillItem {
+    pot: String,
+    amount: String,
+}
+
+#[derive(Deserialize)]
+struct FillReq {
+    date: Date,
+    items: Vec<FillItem>,
+}
+
+async fn fill_pots(
+    State(st): State<AppState>,
+    Json(r): Json<FillReq>,
+) -> Result<Json<Value>, ApiError> {
+    let items = r
+        .items
+        .iter()
+        .map(|i| {
+            Ok((
+                i.pot.clone(),
+                if i.amount.trim().is_empty() {
+                    0
+                } else {
+                    amount(&i.amount)?
+                },
+            ))
+        })
+        .collect::<Result<Vec<_>, ApiError>>()?;
+    let day = r.date.to_string();
+    with_store(&st, move |s| {
+        s.fill_pots(&items, &day)?;
+        Ok(pot_json(&s.pots(&day[..7])?))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct MoveReq {
+    date: Date,
+    from: Option<String>,
+    to: Option<String>,
+    amount: String,
+    kind: String,
+}
+
+async fn move_pot(
+    State(st): State<AppState>,
+    Json(r): Json<MoveReq>,
+) -> Result<Json<Value>, ApiError> {
+    let amt = amount(&r.amount)?;
+    let day = r.date.to_string();
+    with_store(&st, move |s| {
+        s.move_pot(r.from.as_deref(), r.to.as_deref(), amt, &r.kind, &day)?;
+        Ok(pot_json(&s.pots(&day[..7])?))
+    })
+    .await
 }
 
 impl From<LedgerError> for ApiError {
@@ -436,24 +519,27 @@ async fn summary(
             i32::from(q.date.year()),
             usize::try_from(q.date.month()).unwrap_or(1),
         )?;
-        let budgets = s.month_budgets(&month)?;
-        let over = budgets
-            .iter()
-            .filter(|b| b.spent_minor * 10 > b.budget_minor * 9)
-            .count();
+        let p = s.pots(&month)?;
+        let red = p.pots.iter().filter(|x| x.balance_minor < 0).count();
         let balance: i64 = s.accounts()?.iter().map(|a| a.balance_minor).sum();
-        let budget_note = if over == 0 {
+        let budget_note = if red == 0 {
             String::new()
         } else {
             format!(
-                " Â· {over} budget{} near/over limit",
-                if over == 1 { "" } else { "s" }
+                " \u{b7} {red} pot{} overspent",
+                if red == 1 { "" } else { "s" }
             )
+        };
+        let fill_note = if p.to_fill_minor > 0 {
+            format!("{} waiting to be put in pots", fmt_inr(p.to_fill_minor))
+        } else {
+            "left across your spending pots".to_string()
         };
         Ok(json!({
             "cards": [
+                { "title": "Safe to spend", "value": fmt_inr(p.safe_minor), "detail": fill_note },
                 { "title": "Spent this month", "value": fmt_inr(t.spend_minor),
-                  "detail": format!("{} in Â· {} invested{budget_note}",
+                  "detail": format!("{} in \u{b7} {} invested{budget_note}",
                                     fmt_inr(t.income_minor), fmt_inr(t.invested_minor)) },
                 { "title": "Total balance", "value": fmt_inr(balance),
                   "detail": "all accounts and wallets" },
@@ -572,7 +658,7 @@ mod tests {
         assert_eq!(y["closing_minor"], 1_002_700 + 50_000 - 12_050);
 
         let (_, sm) = send(&app, get("/api/money/summary?date=2027-01-15")).await;
-        assert_eq!(sm["cards"][0]["title"], "Spent this month");
+        assert_eq!(sm["cards"][0]["title"], "Safe to spend");
         assert!(sm["due"].as_array().unwrap().is_empty());
 
         let a = post(
@@ -584,5 +670,41 @@ mod tests {
         assert_eq!(send(&app, a).await.0, 200);
         let a = post("/api/money/aliases/delete", json!({ "alias": "Chai" }));
         assert_eq!(send(&app, a).await.0, 404);
+    }
+
+    #[tokio::test]
+    async fn pots_fill_and_move() {
+        let (_d, st) = test_state();
+        let app = routes(st);
+        let o = post(
+            "/api/money/accounts/opening",
+            json!({ "name": "SBI", "opening": "1000", "opening_date": "2027-01-01" }),
+        );
+        assert_eq!(send(&app, o).await.0, 200);
+        let f = post(
+            "/api/money/pots/fill",
+            json!({ "date": "2027-01-02", "items": [{ "pot": "Food", "amount": "600" }, { "pot": "Buffer", "amount": "" }] }),
+        );
+        let (c, v) = send(&app, f).await;
+        assert_eq!(
+            (
+                c.as_u16(),
+                v["to_fill_minor"].as_i64(),
+                v["safe_minor"].as_i64()
+            ),
+            (200, Some(40_000), Some(60_000))
+        );
+        let too_much = post(
+            "/api/money/pots/fill",
+            json!({ "date": "2027-01-02", "items": [{ "pot": "Food", "amount": "500" }] }),
+        );
+        assert_eq!(send(&app, too_much).await.0, 400);
+        let m = post(
+            "/api/money/pots/move",
+            json!({ "date": "2027-01-03", "from": "Food", "to": "Snacks", "amount": "100", "kind": "move" }),
+        );
+        assert_eq!(send(&app, m).await.0, 200);
+        let (_, v) = send(&app, get("/api/money/pots?month=2027-01")).await;
+        assert_eq!(v["pots"].as_array().unwrap().len(), 8);
     }
 }

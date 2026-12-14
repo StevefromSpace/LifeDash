@@ -19,9 +19,13 @@ const TEMPLATE = `
 </header>
 <div class="grid">
   <section class="card card-spend" aria-labelledby="spend-title">
-    <h2 id="spend-title">Spent this month</h2>
-    <p class="big-number" id="spend-month"></p>
-    <p class="muted"><span id="spend-today"></span> today · <span id="income-month"></span> in (<span id="own-month"></span> own earnings) · <span id="invest-month"></span> invested</p>
+    <h2 id="spend-title">Safe to spend</h2>
+    <p class="big-number" id="safe"></p>
+    <p class="muted"><span id="spend-month"></span> spent this month · <span id="spend-today"></span> today · <span id="income-month"></span> in (<span id="own-month"></span> own earnings) · <span id="invest-month"></span> invested</p>
+    <div id="fill-box" hidden>
+      <p><strong id="to-fill"></strong> is waiting to be put in pots.</p>
+      <button class="btn" type="button" id="fill-open">Fill pots</button>
+    </div>
   </section>
   <section class="card" aria-labelledby="add-title">
     <h2 id="add-title">Quick add</h2>
@@ -43,8 +47,17 @@ const TEMPLATE = `
     </form>
   </section>
   <section class="card" aria-labelledby="bud-title">
-    <h2 id="bud-title">Budgets</h2>
+    <h2 id="bud-title">Pots</h2>
     <ul class="list" id="budgets"></ul>
+    <p class="error" id="pot-error" role="alert"></p>
+    <details><summary>Month-end: move leftovers</summary>
+      <form id="move-form" class="stack">
+        <label for="move-from">From</label><select id="move-from"></select>
+        <label for="move-to">To</label><select id="move-to"></select>
+        <label for="move-amount">Amount</label><input id="move-amount" inputmode="decimal" required>
+        <button class="btn" type="submit">Move</button>
+      </form>
+    </details>
   </section>
   <section class="card" aria-labelledby="cat-title">
     <h2 id="cat-title">By category</h2>
@@ -218,23 +231,66 @@ function txnRow(t) {
   return el;
 }
 
-function budgetRow(b) {
-  const over = b.spent_minor > b.budget_minor;
-  const warn = b.spent_minor > b.budget_minor * WARN_RATIO;
-  const bar = h("progress", { class: warn ? "bar bar-warn" : "bar", max: b.budget_minor, "aria-label": `${b.category} spent vs budget` });
-  bar.value = Math.min(b.spent_minor, b.budget_minor);
-  const state = over ? " (over budget)" : warn ? " (nearly used)" : "";
-  return h("li", { class: warn ? "due-soon" : null },
-    h("span", { text: b.category }),
-    h("span", { text: `${money(b.spent_minor)} of ${money(b.budget_minor)}${state}` }),
+let pots = null;
+
+/** A pot: left now, spent this month; red with a "cover from" button when Buffer ran dry. */
+function potRow(p) {
+  const red = p.balance_minor < 0;
+  const left = p.balance_minor + p.spent_minor;
+  const warn = red || (left > 0 && p.spent_minor > left * WARN_RATIO);
+  const bar = h("progress", { class: warn ? "bar bar-warn" : "bar", max: Math.max(left, 1), "aria-label": `${p.name} spent vs filled` });
+  bar.value = Math.min(p.spent_minor, Math.max(left, 1));
+  const note = red ? " (overspent)" : p.covered_minor ? ` (Buffer covered ${money(p.covered_minor)})` : "";
+  const row = h("li", { class: warn ? "due-soon" : null },
+    h("span", { text: p.name }),
+    h("span", { text: `${money(p.balance_minor)} left · ${money(p.spent_minor)} spent${note}` }),
     bar);
+  if (red) {
+    const donors = pots.pots.filter((d) => d.name !== p.name && d.balance_minor > 0);
+    const from = select(donors.map((d) => d.name));
+    const need = -p.balance_minor;
+    row.append(h("span", {}, h("label", { text: "Cover from " }, from),
+      h("button", { class: "btn", type: "button", text: `Cover ${money(need)}`, disabled: !donors.length,
+        onclick: () => potMove(from.value, p.name, rupees(need), "cover") })));
+  }
+  return row;
+}
+
+async function potMove(from, to, amount, kind) {
+  await guarded($("pot-error"), async () => {
+    await api("/api/money/pots/move", { method: "POST", json: { date: isoDay(new Date()), from, to, amount, kind } });
+    await load();
+  });
+}
+
+/** Split "to fill" money into pots, prefilled from last plan (Invest first), capped at what's there. */
+function fillDialog() {
+  let left = pots.to_fill_minor;
+  const inputs = pots.pots.map((p) => {
+    const v = Math.min(p.plan_minor, Math.max(left, 0));
+    left -= v;
+    return [p.name, h("input", { inputmode: "decimal", value: v ? rupees(v) : "" })];
+  });
+  const err = h("p", { class: "error", role: "alert" });
+  const d = h("dialog", { class: "card" },
+    h("h2", { text: `Fill pots: ${money(pots.to_fill_minor)} to fill` }),
+    ...inputs.map(([n, i], k) => field(`fill-${k}`, n, i)),
+    err,
+    h("button", { class: "btn", type: "button", text: "Save", onclick: () => guarded(err, async () => {
+      await api("/api/money/pots/fill", { method: "POST",
+        json: { date: isoDay(new Date()), items: inputs.map(([pot, i]) => ({ pot, amount: i.value })) } });
+      d.close(); d.remove(); await load();
+    }) }),
+    h("button", { class: "btn", type: "button", text: "Cancel", onclick: () => { d.close(); d.remove(); } }));
+  document.body.append(d);
+  d.showModal();
 }
 
 async function load() {
   const { from, to } = monthRange();
-  const [txns, budgets] = await Promise.all([
+  const [txns, p] = await Promise.all([
     api(`/api/txns?from=${from}&to=${to}`),
-    api(`/api/money/budgets?month=${$("month").value}`),
+    api(`/api/money/pots?month=${$("month").value}`),
     // refresh balances after any write
     api("/api/money/accounts").then((a) => (meta.accounts = a)),
   ]);
@@ -254,7 +310,15 @@ async function load() {
   $("own-month").textContent = money(sum(incomes.filter((t) => t.income_source === SIDE_INCOME)));
   $("invest-month").textContent = money(sum(invest));
 
-  $("budgets").replaceChildren(...(budgets.length ? budgets.map(budgetRow) : [li("No budgets yet (set them under Categories, accounts...)", "")]));
+  pots = p;
+  $("safe").textContent = money(p.safe_minor);
+  $("fill-box").hidden = p.to_fill_minor <= 0;
+  $("to-fill").textContent = money(p.to_fill_minor);
+  $("budgets").replaceChildren(...p.pots.map(potRow));
+  const names = ["To fill", ...p.pots.map((x) => x.name)];
+  $("move-from").replaceChildren(...select(names, "Buffer").children);
+  $("move-to").replaceChildren(...select(names, "Invest").children);
+  $("move-to").value = "Invest";
   $("accounts").replaceChildren(...meta.accounts.map((a) => li(`${a.name} (${a.kind})`, money(a.balance_minor))));
 
   const byCat = new Map();
@@ -374,6 +438,12 @@ export async function render(view) {
   $("month").onchange = load;
   for (const id of ["f-q", "f-cat", "f-acc"]) $(id).oninput = renderTxns;
   $("check-form").onsubmit = checkBalance;
+  $("fill-open").onclick = fillDialog;
+  $("move-form").onsubmit = (e) => {
+    e.preventDefault();
+    const pick = (id) => ($(id).value === "To fill" ? null : $(id).value);
+    potMove(pick("move-from"), pick("move-to"), $("move-amount").value, "sweep");
+  };
   $("import-form").onsubmit = importStatement;
   $("csv-month").onclick = () => download(`lifedash-${$("month").value}.csv`, toCsv(monthTxns.filter((t) => matches(t, filters()))));
   await loadMeta();
