@@ -7,6 +7,7 @@ mod bills;
 mod goals;
 mod gym;
 mod health;
+mod import;
 mod invest;
 mod ledger;
 mod money;
@@ -103,6 +104,7 @@ pub fn routes(state: AppState) -> Router {
         .merge(invest::routes())
         .merge(gym::routes())
         .merge(health::routes())
+        .merge(import::routes())
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(middleware::from_fn(csrf))
         .with_state(state)

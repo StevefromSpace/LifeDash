@@ -26,7 +26,10 @@ pub fn reconcile(existing: &[Txn], lines: &[StatementLine], period: (Date, Date)
                 let t = &mut out[i];
                 t.status = Status::Confirmed;
                 t.date = line.date;
-                t.narration = line.narration.clone();
+                // Keep what the owner typed; the bank text only fills SMS rows.
+                if t.source != Source::Manual {
+                    t.narration = line.narration.clone();
+                }
                 t.rrn = t.rrn.take().or_else(|| line.rrn.clone());
                 t.line_key = Some(key);
             }
@@ -61,8 +64,9 @@ pub fn reconcile(existing: &[Txn], lines: &[StatementLine], period: (Date, Date)
 }
 
 fn find_match(txns: &[Txn], line: &StatementLine) -> Option<usize> {
+    // SMS rows, and hand-typed rows no statement line has claimed yet (else imports double count).
     let open = |t: &Txn| {
-        t.status == Status::Provisional
+        (t.status == Status::Provisional || (t.source == Source::Manual && t.line_key.is_none()))
             && t.account == line.account
             && t.amount_minor == line.amount_minor
             && t.direction == line.direction
@@ -113,6 +117,26 @@ mod tests {
             status: Status::Provisional,
             line_key: None,
         }
+    }
+
+    #[test]
+    fn statement_claims_manual_entry_instead_of_duplicating() {
+        let mut manual = sms(3, 19_800, None);
+        manual.source = Source::Manual;
+        manual.status = Status::Confirmed;
+        manual.narration = "Food 198".into();
+        let out = reconcile(
+            &[manual],
+            &[line(4, 19_800, Some("123456789012"))],
+            period(),
+        );
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].narration, "Food 198");
+        assert_eq!(out[0].date, d(4));
+        assert!(out[0].line_key.is_some());
+        // A second identical purchase that day is a new row, not the same one again.
+        let again = reconcile(&out, &[line(5, 19_800, None)], period());
+        assert_eq!(again.len(), 2);
     }
 
     fn line(day: u32, amt: i64, rrn: Option<&str>) -> StatementLine {

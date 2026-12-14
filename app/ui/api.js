@@ -9,8 +9,8 @@ export const money = (paise) => inr.format(paise / 100);
 export const isoDay = (d) => d.toLocaleDateString("en-CA");
 
 /** JSON in/out. Writes get the x-lifedash header the server requires. Throws Error(message). */
-export async function api(path, { method = "GET", json, body } = {}) {
-  const headers = method === "GET" ? {} : { "x-lifedash": "1" };
+export async function api(path, { method = "GET", json, body, headers: extra = {} } = {}) {
+  const headers = method === "GET" ? {} : { "x-lifedash": "1", ...extra };
   if (json !== undefined) {
     headers["content-type"] = "application/json";
     body = JSON.stringify(json);

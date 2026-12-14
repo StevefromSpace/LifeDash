@@ -62,6 +62,15 @@ const TEMPLATE = `
       <button class="btn" type="submit">Check</button>
       <p id="check-result" role="status" aria-live="polite"></p>
     </form>
+    <form id="import-form" class="stack check-form">
+      <h3 class="sub-title">Import bank statement (PDF)</h3>
+      <label for="import-file">Statement from SBI or Bank of Baroda, into the account picked above</label>
+      <input id="import-file" type="file" accept="application/pdf" required>
+      <label for="import-pw">PDF password (if any)</label>
+      <input id="import-pw" type="password" autocomplete="off">
+      <button class="btn" type="submit">Import</button>
+      <p id="import-result" role="status" aria-live="polite"></p>
+    </form>
   </section>
   <section class="card card-wide" aria-labelledby="txn-title">
     <h2 id="txn-title">Entries</h2>
@@ -292,6 +301,30 @@ function checkBalance(e) {
   out.textContent = `${acc.name}: app ${money(acc.balance_minor)}, bank ${money(bank)}. ${v.text}`;
 }
 
+async function importStatement(e) {
+  e.preventDefault();
+  const out = $("import-result");
+  const file = $("import-file").files[0];
+  if (!file) return;
+  out.className = "";
+  out.textContent = "Reading statement…";
+  try {
+    const r = await api(`/api/import/statement?account=${encodeURIComponent($("check-account").value)}`, {
+      method: "POST",
+      body: file,
+      headers: { "content-type": "application/pdf", "x-pdf-password": $("import-pw").value },
+    });
+    out.className = "ok";
+    out.textContent = `${r.account} ${r.from} to ${r.to}: ${r.lines} lines, ${r.added} new, ${r.matched} matched your entries` +
+      (r.needs_review ? `, ${r.needs_review} need review` : "") + `. Statement closing balance ${money(r.closing_minor)}.`;
+    $("import-form").reset();
+    await load();
+  } catch (err) {
+    out.className = "error";
+    out.textContent = err.message;
+  }
+}
+
 export async function render(view) {
   view.innerHTML = TEMPLATE; // static template, no data interpolated
   const now = new Date();
@@ -300,6 +333,7 @@ export async function render(view) {
   $("month").onchange = load;
   for (const id of ["f-q", "f-cat", "f-acc"]) $(id).oninput = renderTxns;
   $("check-form").onsubmit = checkBalance;
+  $("import-form").onsubmit = importStatement;
   $("csv-month").onclick = () => download(`lifedash-${$("month").value}.csv`, toCsv(monthTxns.filter((t) => matches(t, filters()))));
   await loadMeta();
   const refreshAll = async () => {
