@@ -1,4 +1,4 @@
-# LifeDash: handoff
+﻿# LifeDash: handoff
 
 > This is the living status file. **Update it at the end of every piece of work** (newest entry at the top of the log).
 > Anyone, human or AI, should be able to read only this file and continue the work.
@@ -23,7 +23,7 @@ LifeDash is a local-first personal life dashboard. It covers money, investments,
 |---|---|
 | `crates/core/` | Shared domain logic (`lifedash-core`) |
 | `crates/core/src/money.rs` | `Txn`, `StatementLine`, Direction/Source/Status |
-| `crates/core/src/reconcile.rs` | Matches SMS transactions against statements (RRN first, then amount ±2 days) |
+| `crates/core/src/reconcile.rs` | Matches SMS transactions against statements (RRN first, then amount Â±2 days) |
 | `crates/core/src/store.rs` | Encrypted SQLite (SQLCipher) store, additive migrations, backup before migrate, refuses newer DBs |
 | `crates/core/src/keyfile.rs` | No password: random 256-bit key in `<db>.key`; `Store::open_keyed(db)`; refuses DB without key file |
 | `crates/server/` | **Desktop = local website**: axum on 127.0.0.1:3000 serving `app/ui` (CSP, nosniff, frame-deny) |
@@ -67,26 +67,26 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 ## Log
 ### 2026-12-14 (money: finish list)
 - **Starting balance** for existing accounts: `Store::set_opening` + `POST /api/money/accounts/opening {name, opening, opening_date}`; Setup form defaults to the coming 1 January in December. Activity before the date stops counting.
-- **Balance check** on the Accounts card: type what the bank shows, get match / "₹X more/less, probably a missing spend/income". UI-only, no adjustment entry (owner fixes the missing entry instead).
-- **Entries filters:** search (category/account/note/bank text/amount), category (from this month's entries, so typed-unknown names work), account; shows "n of m · net". Client-side over the loaded month.
+- **Balance check** on the Accounts card: type what the bank shows, get match / "â‚¹X more/less, probably a missing spend/income". UI-only, no adjustment entry (owner fixes the missing entry instead).
+- **Entries filters:** search (category/account/note/bank text/amount), category (from this month's entries, so typed-unknown names work), account; shows "n of m Â· net". Client-side over the loaded month.
 - **CSV export:** "Download CSV" (month, honours filters) and "Download <year> as CSV" in Year summary. `app/ui/money-tools.js` (`matches`, `toCsv` with Excel formula guard + UTF-8 BOM, `balanceVerdict`), tests `node --test app/ui/money-tools.test.mjs`.
 - **Spent-per-month bar chart** in Year summary (existing `barChart`).
 - **Phone:** `LIFEDASH_HOST` env adds one allowed Host (tested: exact match only, `x.ts.net.evil.example` rejected). `scripts/phone-access.ps1`.
 - Still missing for Money: bank statement import (samples), Android app + SMS.
 ### 2026-12-13 (Vivid redesign)
-- Owner said the old dark UI felt "abandoned in 2015". New look **Vivid** (owner's pick): light background, colour per area (`[data-area]` on `<body>`: today teal, money green, gym orange, invest blue, bills pink, tasks violet, goals yellow), 2px ink borders, hard shadows, Bricolage Grotesque font (self-hosted, `app/ui/fonts/`). Nav: bottom bar on phones, sidebar ≥900px.
-- **Global quick-add box** at the top of every page (`app/ui/quick.js`): `198 food swiggy` → money entry (extra words become the txn note; `add_quick_entry` gained a `note` param), `70.4kg` → weight, `todo pay rent tomorrow` → task. Money page keeps its own form (account/date pickers).
-- **Health page removed**, weight moved to the bottom of Gym (`weight.js` → `weightCards`). API stays `/api/health/*`.
+- Owner said the old dark UI felt "abandoned in 2015". New look **Vivid** (owner's pick): light background, colour per area (`[data-area]` on `<body>`: today teal, money green, gym orange, invest blue, bills pink, tasks violet, goals yellow), 2px ink borders, hard shadows, Bricolage Grotesque font (self-hosted, `app/ui/fonts/`). Nav: bottom bar on phones, sidebar â‰¥900px.
+- **Global quick-add box** at the top of every page (`app/ui/quick.js`): `198 food swiggy` â†’ money entry (extra words become the txn note; `add_quick_entry` gained a `note` param), `70.4kg` â†’ weight, `todo pay rent tomorrow` â†’ task. Money page keeps its own form (account/date pickers).
+- **Health page removed**, weight moved to the bottom of Gym (`weight.js` â†’ `weightCards`). API stays `/api/health/*`.
 - Today: date is the heading; day timeline (Today / This week / Later) on the left, tiles + calendar on the right.
 - Checked in a browser at 1360px and 390px: every page renders, no horizontal overflow (fix: `grid-template-columns: minmax(0,1fr)` on `.grid/.card/.stack`).
 - Follow-ups: Today timeline doesn't show what was logged today yet.
 ### 2026-12-13 (website MVP)
 - Built by 5 parallel module agents on worktree branches, merged into `website-money`. Migrations in order: 0001 txn, 0002 money (categories+aliases, accounts/wallets, transfers, income sources, budgets, year carry-over), 0003 bills (bill_item, iou_person, iou_entry), 0004 invest (holding, contrib, value, plan), 0005 gym+health, 0006 goals/tasks/notes/reading.
-- Every module exposes `GET /api/<m>/summary?date=` → `{cards:[{title,value,detail}], due:[{date,title,kind}]}`; `app/ui/today.js` (default route) shows all cards, a merged "Coming up" list and a month calendar of due items (click a day to filter).
-- Cross-module rows in `txn`: bill mark-paid → id `bill-{id}-{due}` (idempotent); investment contribution → `invest:<id>` (category Investment, not counted as spend). Transfers between wallets never count as spend/income. IOUs never create txns.
+- Every module exposes `GET /api/<m>/summary?date=` â†’ `{cards:[{title,value,detail}], due:[{date,title,kind}]}`; `app/ui/today.js` (default route) shows all cards, a merged "Coming up" list and a month calendar of due items (click a day to filter).
+- Cross-module rows in `txn`: bill mark-paid â†’ id `bill-{id}-{due}` (idempotent); investment contribution â†’ `invest:<id>` (category Investment, not counted as spend). Transfers between wallets never count as spend/income. IOUs never create txns.
 - `Store::backup_into` (VACUUM INTO, stays encrypted); server `daily_backup` + `spawn_backups` thread (own connection).
-- Verified in a browser on a scratch DB: all 8 pages render with no errors; quick add `Food(198) + Travel(80)` → Today shows ₹278 spent; a ₹199 bill shows on Today, in Coming up and on the calendar.
-- **Known gaps:** opening balances default 0 (owner must enter real ones in Money → setup); no NAV/XIRR (manual values only); task monthly repeat drifts after month-end clamp (Jan 31→Feb 28→28); completing a repeating task can't be undone cleanly; note edit uses `prompt()`; no goal edit; no IOU entry edit/delete UI; no Health Connect import; Google Calendar sync and the Android app come after MVP.
+- Verified in a browser on a scratch DB: all 8 pages render with no errors; quick add `Food(198) + Travel(80)` â†’ Today shows â‚¹278 spent; a â‚¹199 bill shows on Today, in Coming up and on the calendar.
+- **Known gaps:** opening balances default 0 (owner must enter real ones in Money â†’ setup); no NAV/XIRR (manual values only); task monthly repeat drifts after month-end clamp (Jan 31â†’Feb 28â†’28); completing a repeating task can't be undone cleanly; note edit uses `prompt()`; no goal edit; no IOU entry edit/delete UI; no Health Connect import; Google Calendar sync and the Android app come after MVP.
 - **2026-12-13 health trimmed to weight only** (owner: "too much"). Sleep/water/steps/mood/targets removed from core, API and UI; old `health_log` columns and `health_target` table are left in the DB unused (additive-migration rule). Weigh-in reminder on Today when the last weight is over 7 days old.
 ### 2026-12-13 (foundation for parallel modules)
 - Removed password/lock screen/session cookie; key file `<db>.key` (CSPRNG via `getrandom`, create-new). DB exists but key missing: server refuses to start (never makes a fresh DB over data). Store opened once at startup in `Arc<Mutex<Store>>`.
@@ -126,9 +126,9 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 ### 2026-12-12: decision
 - Desktop changed from a Tauri app to a **local website** (axum server on the laptop, opened in the browser), at the owner's request. Android stays Tauri. The laptop server acts as a sync peer. The Tauri desktop shell remains until the server replaces it.
 
-## 2026-12-14 — Statement import (SBI, Bank of Baroda)
-- `crates/core/src/statement.rs`: `pdf_words` (lopdf 0.48, decrypts with password, walks content streams incl. Form XObjects) → `parse` (finds Date/Narration/Debit/Credit/Balance header, groups rows, checks each row against the running balance; any mismatch aborts the import).
-- Verified on real Sep–Nov SBI (142 lines) and Nov BoB (14 lines) PDFs in `samples/` (gitignored). Rerun: `LIFEDASH_SAMPLE=… LIFEDASH_SAMPLE_PW=… cargo test -p lifedash-core real_sample -- --ignored --nocapture` (prints counts only).
+## 2026-12-14 â€” Statement import (SBI, Bank of Baroda)
+- `crates/core/src/statement.rs`: `pdf_words` (lopdf 0.48, decrypts with password, walks content streams incl. Form XObjects) â†’ `parse` (finds Date/Narration/Debit/Credit/Balance header, groups rows, checks each row against the running balance; any mismatch aborts the import).
+- Verified on real Sepâ€“Nov SBI (142 lines) and Nov BoB (14 lines) PDFs in `samples/` (gitignored). Rerun: `LIFEDASH_SAMPLE=â€¦ LIFEDASH_SAMPLE_PW=â€¦ cargo test -p lifedash-core real_sample -- --ignored --nocapture` (prints counts only).
 - `reconcile` now also lets a statement line claim a hand-typed entry with no `line_key` (keeps the typed narration), so typed + imported spends aren't double counted.
-- `POST /api/import/statement?account=NAME`, raw PDF body (10 MiB), password in `x-pdf-password` header. UI: Money → Accounts card → "Import bank statement".
-- Not done: own-account transfers (SBI→BoB/KGB "JOHAN JO/BARB|KLGB") still import as spend/income; Kerala Gramin Bank parser (waiting on samples).
+- `POST /api/import/statement?account=NAME`, raw PDF body (10 MiB), password in `x-pdf-password` header. UI: Money â†’ Accounts card â†’ "Import bank statement".
+- Not done: own-account transfers (SBIâ†’BoB/KGB "JOHAN JO/BARB|KLGB") still import as spend/income; Kerala Gramin Bank works with the same parser (verified on a real Sep–Dec PDF, 151 lines; KGB paints every word twice, so `pdf_words` drops exact duplicates).

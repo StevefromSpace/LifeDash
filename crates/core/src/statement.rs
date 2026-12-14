@@ -275,6 +275,16 @@ pub fn pdf_words(pdf: &[u8], password: &str) -> Result<Vec<Word>, ImportError> {
         word.text = word.text.trim().to_string();
     }
     out.retain(|w| !w.text.is_empty());
+    // Some generators (Kerala Gramin Bank) paint every word twice at the same spot.
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|w| {
+        seen.insert((
+            w.page,
+            (w.x * 10.0) as i64,
+            (w.y * 10.0) as i64,
+            w.text.clone(),
+        ))
+    });
     Ok(out)
 }
 
