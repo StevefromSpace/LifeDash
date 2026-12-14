@@ -81,6 +81,13 @@ main:focus { outline: none; }
 .sub-title { font-size: 1rem; font-weight: 700; margin-top: var(--s1); }
 .big-number { font-size: clamp(2.2rem, 7vw, 3rem); font-weight: 800; letter-spacing: -0.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .muted { color: var(--muted); }
+.pots { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s1); grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.pot { border: 2px solid var(--ink); border-radius: 14px; padding: 12px; display: grid; gap: 4px; min-width: 0; }
+.pot-name { font-weight: 700; }
+.pot-left { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.pot-red { border-color: #c62828; background: #fdecec; }
+.row { display: flex; gap: var(--s1); flex-wrap: wrap; }
+#more-box > summary { cursor: pointer; font-weight: 700; }
 .workout-name { font-size: 1.25rem; font-weight: 700; }
 .error { color: var(--danger); min-height: 1.2em; font-weight: 550; }
 .due-soon, .today-overdue a { color: var(--danger); font-weight: 600; }

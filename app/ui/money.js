@@ -19,16 +19,33 @@ const TEMPLATE = `
 </header>
 <div class="grid">
   <section class="card card-spend" aria-labelledby="spend-title">
-    <h2 id="spend-title">Safe to spend</h2>
+    <h2 id="spend-title">Left to spend this month</h2>
     <p class="big-number" id="safe"></p>
-    <p class="muted"><span id="spend-month"></span> spent this month · <span id="spend-today"></span> today · <span id="income-month"></span> in (<span id="own-month"></span> own earnings) · <span id="invest-month"></span> invested</p>
+    <p class="muted"><span id="days-left"></span> · <span id="spend-month"></span> spent so far</p>
     <div id="fill-box" hidden>
       <p><strong id="to-fill"></strong> is waiting to be put in pots.</p>
       <button class="btn" type="button" id="fill-open">Fill pots</button>
     </div>
+    <div class="row">
+      <button class="btn" type="button" id="import-open">Import statement</button>
+      <button class="btn btn-quiet" type="button" id="add-open" aria-label="Add a cash spend">+ Cash</button>
+    </div>
   </section>
-  <section class="card" aria-labelledby="add-title">
-    <h2 id="add-title">Quick add</h2>
+  <section class="card" id="import-box" hidden aria-labelledby="imp-title">
+    <h2 id="imp-title">Import statement</h2>
+    <form id="import-form" class="stack">
+      <label for="import-account">Account</label>
+      <select id="import-account"></select>
+      <label for="import-file">Statement PDF (SBI, Bank of Baroda or Kerala Gramin Bank)</label>
+      <input id="import-file" type="file" accept="application/pdf" required>
+      <label for="import-pw">PDF password (if any)</label>
+      <input id="import-pw" type="password" autocomplete="off">
+      <button class="btn" type="submit">Import</button>
+      <p id="import-result" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+  <section class="card" id="add-box" hidden aria-labelledby="add-title">
+    <h2 id="add-title">Cash spend</h2>
     <form id="entry-form" class="stack">
       <label for="entry-text">What did you spend?</label>
       <input id="entry-text" placeholder="Food(198) + Travel(40)" autocomplete="off" list="cat-names" required>
@@ -46,9 +63,9 @@ const TEMPLATE = `
       <p class="muted" id="unknown-note" hidden></p>
     </form>
   </section>
-  <section class="card" aria-labelledby="bud-title">
+  <section class="card card-wide" aria-labelledby="bud-title">
     <h2 id="bud-title">Pots</h2>
-    <ul class="list" id="budgets"></ul>
+    <ul class="pots" id="budgets"></ul>
     <p class="error" id="pot-error" role="alert"></p>
     <details><summary>Month-end: move leftovers</summary>
       <form id="move-form" class="stack">
@@ -59,6 +76,9 @@ const TEMPLATE = `
       </form>
     </details>
   </section>
+  <details class="card card-wide" id="more-box"><summary>More: accounts, entries, categories, year</summary>
+  <p class="muted"><span id="spend-today"></span> spent today · <span id="income-month"></span> in (<span id="own-month"></span> own earnings) · <span id="invest-month"></span> invested</p>
+  <div class="grid">
   <section class="card" aria-labelledby="cat-title">
     <h2 id="cat-title">By category</h2>
     <ul class="list" id="categories"></ul>
@@ -75,15 +95,6 @@ const TEMPLATE = `
       <button class="btn" type="submit">Check</button>
       <p id="check-result" role="status" aria-live="polite"></p>
     </form>
-    <form id="import-form" class="stack check-form">
-      <h3 class="sub-title">Import bank statement (PDF)</h3>
-      <label for="import-file">Statement from SBI, Bank of Baroda or Kerala Gramin Bank. Pick the matching account above</label>
-      <input id="import-file" type="file" accept="application/pdf" required>
-      <label for="import-pw">PDF password (if any)</label>
-      <input id="import-pw" type="password" autocomplete="off">
-      <button class="btn" type="submit">Import</button>
-      <p id="import-result" role="status" aria-live="polite"></p>
-    </form>
   </section>
   <section class="card card-wide" aria-labelledby="txn-title">
     <h2 id="txn-title">Entries</h2>
@@ -98,7 +109,9 @@ const TEMPLATE = `
     <ul class="list txn-list" id="txns"></ul>
   </section>
   <details class="card card-wide" id="year-box"><summary>Year summary</summary><div id="year-body"></div></details>
-  <details class="card card-wide" id="setup-box"><summary>Categories, accounts, transfers, budgets</summary><div id="setup-body"></div></details>
+  <details class="card card-wide" id="setup-box"><summary>Categories, accounts, transfers</summary><div id="setup-body"></div></details>
+  </div>
+  </details>
 </div>
 <dialog id="edit-dialog" aria-labelledby="edit-title"></dialog>`;
 
@@ -135,6 +148,9 @@ async function loadMeta() {
   const chk = $("check-account").value;
   $("check-account").replaceChildren(...names.map((n) => h("option", { value: n, text: n })));
   if (names.includes(chk)) $("check-account").value = chk;
+  const imp = $("import-account").value;
+  $("import-account").replaceChildren(...names.map((n) => h("option", { value: n, text: n })));
+  if (names.includes(imp)) $("import-account").value = imp;
 }
 
 /** Replaces a filter <select>'s options, keeping the current choice if it still exists. */
@@ -241,10 +257,11 @@ function potRow(p) {
   const bar = h("progress", { class: warn ? "bar bar-warn" : "bar", max: Math.max(left, 1), "aria-label": `${p.name} spent vs filled` });
   bar.value = Math.min(p.spent_minor, Math.max(left, 1));
   const note = red ? " (overspent)" : p.covered_minor ? ` (Buffer covered ${money(p.covered_minor)})` : "";
-  const row = h("li", { class: warn ? "due-soon" : null },
-    h("span", { text: p.name }),
-    h("span", { text: `${money(p.balance_minor)} left · ${money(p.spent_minor)} spent${note}` }),
-    bar);
+  const row = h("li", { class: red ? "pot pot-red" : "pot" },
+    h("span", { class: "pot-name", text: p.name }),
+    h("strong", { class: "pot-left", text: money(p.balance_minor) }),
+    bar,
+    h("span", { class: "muted", text: `${money(p.spent_minor)} spent${note}` }));
   if (red) {
     const donors = pots.pots.filter((d) => d.name !== p.name && d.balance_minor > 0);
     const from = select(donors.map((d) => d.name));
@@ -312,6 +329,10 @@ async function load() {
 
   pots = p;
   $("safe").textContent = money(p.safe_minor);
+  const [yy, mm] = $("month").value.split("-").map(Number);
+  const now = new Date();
+  const left = now.getFullYear() === yy && now.getMonth() + 1 === mm ? new Date(yy, mm, 0).getDate() - now.getDate() + 1 : 0;
+  $("days-left").textContent = left ? `${left} day${left === 1 ? "" : "s"} left` : "Month closed";
   $("fill-box").hidden = p.to_fill_minor <= 0;
   $("to-fill").textContent = money(p.to_fill_minor);
   $("budgets").replaceChildren(...p.pots.map(potRow));
@@ -382,7 +403,7 @@ function checkBalance(e) {
 async function importStatement(e) {
   e.preventDefault();
   const file = $("import-file").files[0];
-  if (file) await runImport(file, $("import-pw").value, $("check-account").value);
+  if (file) await runImport(file, $("import-pw").value, $("import-account").value);
 }
 
 // After every import the app's balance on the statement's last day must equal the bank's.
@@ -439,6 +460,8 @@ export async function render(view) {
   for (const id of ["f-q", "f-cat", "f-acc"]) $(id).oninput = renderTxns;
   $("check-form").onsubmit = checkBalance;
   $("fill-open").onclick = fillDialog;
+  $("import-open").onclick = () => { $("import-box").hidden = !$("import-box").hidden; };
+  $("add-open").onclick = () => { $("add-box").hidden = !$("add-box").hidden; if (!$("add-box").hidden) $("entry-text").focus(); };
   $("move-form").onsubmit = (e) => {
     e.preventDefault();
     const pick = (id) => ($(id).value === "To fill" ? null : $(id).value);
