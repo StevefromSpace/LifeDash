@@ -23,6 +23,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/money/categories", get(categories).post(add_category))
         .route("/api/money/aliases", post(add_alias))
         .route("/api/money/aliases/delete", post(delete_alias))
+        .route("/api/money/rules", get(rules).post(add_rule))
+        .route("/api/money/rules/delete", post(delete_rule))
         .route("/api/money/income-sources", get(income_sources))
         .route("/api/money/accounts", get(accounts).post(add_account))
         .route("/api/money/accounts/opening", post(set_opening))
@@ -60,7 +62,7 @@ fn month_ok(m: &str) -> Result<(i32, usize), ApiError> {
     Ok((i32::from(d.year()), usize::try_from(d.month()).unwrap_or(1)))
 }
 
-/// Paise as "₹1,23,456" (whole rupees, Indian digit grouping).
+/// Paise as "â‚¹1,23,456" (whole rupees, Indian digit grouping).
 fn fmt_inr(minor: i64) -> String {
     let rupees = minor.unsigned_abs() / 100;
     let digits = rupees.to_string();
@@ -148,6 +150,46 @@ async fn add_alias(
     with_store(&st, move |s| {
         s.add_alias(&r.alias, &r.category)?;
         Ok(json!({ "ok": true }))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct RuleReq {
+    pattern: String,
+    #[serde(default)]
+    category: String,
+}
+
+async fn rules(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
+    with_store(&st, |s| {
+        let rows: Vec<Value> = s
+            .rules()?
+            .into_iter()
+            .map(|r| json!({ "pattern": r.pattern, "category": r.category }))
+            .collect();
+        Ok(json!(rows))
+    })
+    .await
+}
+
+/// Save a payee rule; returns how many uncategorised entries it sorted right away.
+async fn add_rule(
+    State(st): State<AppState>,
+    Json(r): Json<RuleReq>,
+) -> Result<Json<Value>, ApiError> {
+    with_store(&st, move |s| {
+        Ok(json!({ "categorised": s.add_rule(&r.pattern, &r.category)? }))
+    })
+    .await
+}
+
+async fn delete_rule(
+    State(st): State<AppState>,
+    Json(r): Json<RuleReq>,
+) -> Result<Json<Value>, ApiError> {
+    with_store(&st, move |s| {
+        Ok(json!({ "ok": s.delete_rule(&r.pattern)? }))
     })
     .await
 }
@@ -404,14 +446,14 @@ async fn summary(
             String::new()
         } else {
             format!(
-                " · {over} budget{} near/over limit",
+                " Â· {over} budget{} near/over limit",
                 if over == 1 { "" } else { "s" }
             )
         };
         Ok(json!({
             "cards": [
                 { "title": "Spent this month", "value": fmt_inr(t.spend_minor),
-                  "detail": format!("{} in · {} invested{budget_note}",
+                  "detail": format!("{} in Â· {} invested{budget_note}",
                                     fmt_inr(t.income_minor), fmt_inr(t.invested_minor)) },
                 { "title": "Total balance", "value": fmt_inr(balance),
                   "detail": "all accounts and wallets" },
@@ -447,7 +489,7 @@ mod tests {
         let (_d, st) = test_state();
         let app = routes(st);
         let (c, v) = send(&app, get("/api/money/categories")).await;
-        assert_eq!((c.as_u16(), v.as_array().unwrap().len()), (200, 18));
+        assert_eq!((c.as_u16(), v.as_array().unwrap().len()), (200, 19));
 
         let add = post(
             "/api/entry",

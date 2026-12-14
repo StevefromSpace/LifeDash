@@ -3,7 +3,7 @@ import { $, api, money, isoDay } from "./api.js";
 import { h, field, select, guarded, rupees } from "./money-ui.js";
 import { renderSetup } from "./money-setup.js";
 import { renderYear } from "./money-year.js";
-import { matches, toCsv, download, balanceVerdict } from "./money-tools.js";
+import { matches, toCsv, download, balanceVerdict, payeeGuess } from "./money-tools.js";
 
 const SIDE_INCOME = "Side income";
 const ACCOUNT_KEY = "lifedash.money.account";
@@ -153,11 +153,19 @@ function editDialog(t) {
   const src = field("ed-source", "Income source", select(meta.sources, t.income_source || meta.sources[0]));
   const note = field("ed-note", "Note", h("input", { autocomplete: "off" }));
   note.lastChild.value = t.notes || "";
+  // "Always": save a payee rule so every past and future entry with this text gets the category.
+  const always = h("input", { type: "checkbox", id: "ed-always" });
+  const pat = field("ed-pattern", "Payee text to match", h("input", { autocomplete: "off" }));
+  pat.lastChild.value = payeeGuess(t.narration);
+  const rule = h("div", { class: "stack" },
+    h("label", {}, always, " Always use this category when the description contains:"), pat);
+  rule.hidden = !t.narration;
   const form = h(
     "form",
     { class: "stack", method: "dialog" },
     h("h2", { id: "edit-title", text: "Edit entry" }),
-    date, amt, cat, acc, src, note, err,
+    t.narration ? h("p", { class: "muted", text: t.narration }) : null,
+    date, amt, cat, acc, src, note, rule, err,
     h("div", { class: "row" },
       h("button", { class: "btn", type: "submit", text: "Save" }),
       h("button", { class: "btn btn-quiet", type: "button", text: "Cancel", onclick: () => dlg.close() })),
@@ -179,6 +187,9 @@ function editDialog(t) {
           income_source: src.hidden ? null : src.lastChild.value,
         },
       });
+      if (always.checked) {
+        await api("/api/money/rules", { method: "POST", json: { pattern: pat.lastChild.value, category: cat.lastChild.value } });
+      }
       dlg.close();
       load();
     });
@@ -189,7 +200,8 @@ function editDialog(t) {
 }
 
 function txnRow(t) {
-  const label = `${t.date.slice(8)} · ${t.category || "Uncategorised"} · ${t.account}${t.income_source ? " · " + t.income_source : ""}`;
+  const who = payeeGuess(t.narration) || t.notes || t.category || "Entry";
+  const label = `${who} · ${t.category || "Uncategorised"} · ${t.date.slice(8)} · ${t.account}${t.income_source ? " · " + t.income_source : ""}`;
   const el = li(label, `${t.credit ? "+" : "\u2212"}${money(t.amount_minor)}`, t.status === "needs_review" ? "due-soon" : "");
   el.lastChild.className = "amt";
   const edit = h("button", { type: "button", class: "link-btn", text: "Edit", "aria-label": `Edit ${label}`, onclick: () => editDialog(t) });
@@ -227,11 +239,13 @@ async function load() {
     api("/api/money/accounts").then((a) => (meta.accounts = a)),
   ]);
   const today = isoDay(new Date());
-  // Investments are savings, not spending. Transfers are not txns at all.
+  // Investments are savings, not spending.
   const isInvest = (t) => !t.credit && (t.category || "").toLowerCase() === "investment";
+  // Own-account transfers move money, they aren't spend or income.
+  const isMove = (t) => (t.category || "").toLowerCase() === "transfer";
   const invest = txns.filter(isInvest);
-  const spend = txns.filter((t) => !t.credit && !isInvest(t));
-  const incomes = txns.filter((t) => t.credit);
+  const spend = txns.filter((t) => !t.credit && !isInvest(t) && !isMove(t));
+  const incomes = txns.filter((t) => t.credit && !isMove(t));
   const sum = (xs) => xs.reduce((s, t) => s + t.amount_minor, 0);
 
   $("spend-month").textContent = money(sum(spend));

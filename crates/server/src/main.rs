@@ -158,6 +158,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let db = db_path();
     // Opens (or on first run creates) the DB with the key from `<db>.key`.
     let store = Store::open_keyed(&db)?;
+    // Rows imported before payee rules existed get sorted once; never overwrites a choice.
+    store.auto_categorise()?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
     spawn_backups(db.clone());
     let extra = extra_host();

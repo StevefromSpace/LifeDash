@@ -2,7 +2,7 @@
 
 /** True if entry `t` passes the filters { q, category, account } (empty = any). */
 export function matches(t, { q = "", category = "", account = "" }) {
-  if (category && (t.category || "Needs review") !== category) return false;
+  if (category && (t.category || "Uncategorised") !== category) return false;
   if (account && t.account !== account) return false;
   const needle = q.trim().toLowerCase();
   if (!needle) return true;
@@ -48,4 +48,15 @@ export function balanceVerdict(appMinor, bankMinor, fmt) {
   return diff > 0
     ? { ok: false, text: `App shows ${fmt(diff)} more than the bank: a spend is missing here, or an income was added twice.` }
     : { ok: false, text: `App shows ${fmt(-diff)} less than the bank: an income is missing here, or a spend was added twice.` };
+}
+
+// Best readable bit of a bank narration, e.g. "UPI/DR/1234/SWIGGY LTD/YESB/..." -> "SWIGGY LTD".
+const NOISE = /^(upi|dr|cr|imps|neft|rtgs|ach|nach|to|from|by|transfer|trf|inb|mob|ref|p2a|p2m|payment|pay|paid|via|bank|ltd|yesb|sbin|hdfc|icic|utib|barb|klgb|kkbk|ybl|axl|ibl|okaxis|oksbi|okicici|okhdfcbank|paytm)$/i;
+export function payeeGuess(narr = "") {
+  for (const part of narr.split(/[\/\-:*@]+/)) {
+    const words = part.trim().split(/\s+/).filter((w) => !NOISE.test(w) && !/\d{5}/.test(w));
+    const text = words.join(" ");
+    if (/[a-z]{3}/i.test(text)) return text.slice(0, 40);
+  }
+  return "";
 }

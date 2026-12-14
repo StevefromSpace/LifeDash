@@ -611,8 +611,13 @@ mod tests {
         ];
         assert_eq!(bank_code(&ws).as_deref(), Some("KLGB"));
         assert_eq!(
-            bank_code(&[w(1, 40.0, 700.0, "Thank you for banking with State Bank of India")])
-                .as_deref(),
+            bank_code(&[w(
+                1,
+                40.0,
+                700.0,
+                "Thank you for banking with State Bank of India"
+            )])
+            .as_deref(),
             Some("SBIN")
         );
         assert_eq!(bank_code(&[w(1, 40.0, 700.0, "hello")]), None);

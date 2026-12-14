@@ -537,14 +537,14 @@ impl Store {
         Ok(())
     }
 
-    /// Per-month income / spend / invested for `year`. Transfers are not in `txn`, and
+    /// Per-month income / spend / invested for `year`. Transfers (table or category) are neither, and
     /// Investment debits are kept out of spend.
     pub fn year_summary(&self, year: i32) -> Result<YearSummary, LedgerError> {
         let mut stmt = self.conn.prepare(
             "SELECT CAST(substr(t.date, 6, 2) AS INTEGER), \
-             SUM(CASE WHEN t.direction = 'credit' THEN t.amount_minor ELSE 0 END), \
+             SUM(CASE WHEN t.direction = 'credit' AND lower(COALESCE(t.category, '')) <> 'transfer' THEN t.amount_minor ELSE 0 END), \
              SUM(CASE WHEN t.direction = 'credit' AND s.source = ?2 THEN t.amount_minor ELSE 0 END), \
-             SUM(CASE WHEN t.direction = 'debit' AND lower(COALESCE(t.category, '')) <> 'investment' THEN t.amount_minor ELSE 0 END), \
+             SUM(CASE WHEN t.direction = 'debit' AND lower(COALESCE(t.category, '')) NOT IN ('investment', 'transfer') THEN t.amount_minor ELSE 0 END), \
              SUM(CASE WHEN t.direction = 'debit' AND lower(COALESCE(t.category, '')) = 'investment' THEN t.amount_minor ELSE 0 END) \
              FROM txn t LEFT JOIN money_income_source s ON s.txn_id = t.id \
              WHERE t.deleted = 0 AND substr(t.date, 1, 4) = ?1 GROUP BY 1",
@@ -626,7 +626,7 @@ mod tests {
     #[test]
     fn seeds_and_aliases_normalise_case_insensitively() {
         let (_d, s) = store();
-        assert_eq!(s.categories().unwrap().len(), 18);
+        assert_eq!(s.categories().unwrap().len(), 19);
         assert_eq!(s.canonical("food").unwrap(), "Food");
         assert_eq!(s.canonical("SWIGGY").unwrap(), "Food");
         assert_eq!(s.canonical("Drink&Snack").unwrap(), "Snacks");

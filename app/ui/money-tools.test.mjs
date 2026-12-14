@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { matches, toCsv, balanceVerdict } from "./money-tools.js";
+import { matches, toCsv, balanceVerdict, payeeGuess } from "./money-tools.js";
 
 const food = { date: "2027-01-05", category: "Food", account: "SBI", amount_minor: 19800, credit: false, notes: "swiggy", narration: "", status: "confirmed" };
 
@@ -10,7 +10,7 @@ test("filters by category, account and text", () => {
   assert.equal(matches(food, { category: "Travel" }), false);
   assert.equal(matches(food, { account: "Cash" }), false);
   assert.equal(matches(food, { q: "198" }), true);
-  assert.equal(matches({ ...food, category: null }, { category: "Needs review" }), true);
+  assert.equal(matches({ ...food, category: null }, { category: "Uncategorised" }), true);
 });
 
 test("csv: signed rupees, quoting, formula guard", () => {
@@ -26,4 +26,10 @@ test("balance verdict", () => {
   assert.equal(balanceVerdict(100, 100, fmt).ok, true);
   assert.match(balanceVerdict(15000, 10000, fmt).text, /50 more/);
   assert.match(balanceVerdict(10000, 15000, fmt).text, /50 less/);
+});
+
+test("payeeGuess picks the readable payee out of a bank narration", () => {
+  assert.equal(payeeGuess("UPI/DR/634512345678/SWIGGY LTD/YESB/swiggy@ybl"), "SWIGGY");
+  assert.equal(payeeGuess("ACH D- Groww Invest Tech-1234567"), "Groww Invest Tech");
+  assert.equal(payeeGuess(""), "");
 });

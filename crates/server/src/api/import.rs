@@ -87,6 +87,7 @@ async fn import(
             .filter(|t| t.status == Status::NeedsReview)
             .count();
         s.upsert_many(&changed)?;
+        let categorised = s.auto_categorise()?;
         // The whole point: after import the app must show what the bank shows.
         let acc = s
             .accounts_on(&stmt.to.to_string())?
@@ -105,6 +106,7 @@ async fn import(
             "added": added,
             "matched": changed.len() - added - review,
             "needs_review": review,
+            "categorised": categorised,
             "opening_minor": stmt.opening_minor,
             "closing_minor": stmt.closing_minor,
         }))
