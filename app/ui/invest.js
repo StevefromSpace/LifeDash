@@ -12,6 +12,7 @@ const TEMPLATE = `
     <p class="big-number" id="inv-invested"></p>
     <p class="muted" id="inv-gain"></p>
     <button class="btn" type="button" id="inv-record">Record this month's SIPs</button>
+    <button class="btn" type="button" id="inv-nav">Refresh NAVs</button>
     <p class="muted" id="inv-msg" role="status"></p>
   </section>
   <section class="card" aria-labelledby="alloc-title">
@@ -111,12 +112,36 @@ async function act(errId, fn) {
   }
 }
 
+// Link a fund to its AMFI scheme so NAV x units gives the value automatically.
+function amfiLink(h) {
+  const box = el("span", undefined, "note");
+  const input = el("input");
+  input.setAttribute("aria-label", `Search AMFI scheme for ${h.name}`);
+  input.placeholder = h.amfi_code ? `AMFI ${h.amfi_code}` : "Link AMFI scheme: type a name";
+  const out = el("select");
+  out.hidden = true;
+  const link = (code) => act("inv-msg", async () => {
+    await api(`/api/invest/holdings/${encodeURIComponent(h.id)}/amfi`, { method: "POST", json: { code } });
+    await api("/api/invest/nav/refresh", { method: "POST", json: {} });
+  });
+  input.onchange = async () => {
+    const hits = input.value.trim() ? await api(`/api/invest/schemes?q=${encodeURIComponent(input.value)}`) : [];
+    fillSelect(out, [["", hits.length ? "Pick a scheme" : "No match (refresh NAVs first)"], ...hits.map((s) => [s.code, `${s.name} (${s.code})`])]);
+    out.hidden = false;
+  };
+  out.onchange = () => out.value && link(out.value);
+  box.append(input, out);
+  if (h.amfi_code) box.append(button("Unlink", `Unlink AMFI scheme from ${h.name}`, () => act("inv-msg", () => api(`/api/invest/holdings/${encodeURIComponent(h.id)}/amfi`, { method: "POST", json: { code: "" } }))));
+  return box;
+}
+
 function holdingRow(h) {
   const li = el("li");
   const sipText = h.sip_minor > 0 ? ` · SIP ${money(h.sip_minor)} on day ${h.sip_day}` : "";
   li.append(el("span", `${h.name} (${KINDS[h.kind] || h.kind})${sipText}`));
   const val = h.value_minor === null ? "no value yet" : `${money(h.value_minor)} on ${h.value_date}`;
-  li.append(el("span", `${money(h.invested_minor)} in · ${val}`, "amt"));
+  const src = h.value_source === "nav" ? " (NAV)" : "";
+  li.append(el("span", `${money(h.invested_minor)} in · ${val}${src}`, "amt"));
   const sel = el("select");
   sel.setAttribute("aria-label", `Status of ${h.name}`);
   fillSelect(sel, STATUSES.map((s) => [s, s]));
@@ -126,6 +151,7 @@ function holdingRow(h) {
     json: { name: h.name, kind: h.kind, note: h.note, sip_minor: h.sip_minor, sip_day: h.sip_day, status: sel.value, account: h.account },
   }));
   li.append(sel);
+  if (h.kind === "mutual_fund") li.append(amfiLink(h));
   if (h.note || h.account) li.append(el("span", [h.account && `Account: ${h.account}`, h.note].filter(Boolean).join(" · "), "note"));
   return li;
 }
@@ -200,6 +226,10 @@ export function render(view) {
   fillSelect($("n-status"), STATUSES.map((s) => [s, s]));
   $("c-holding").onchange = loadContribs;
 
+  $("inv-nav").onclick = () => act("inv-msg", async () => {
+    const r = await api("/api/invest/nav/refresh", { method: "POST", json: {} });
+    $("inv-msg").textContent = `NAVs updated for ${r.stored} linked fund(s).`;
+  });
   $("inv-record").onclick = () => act("inv-msg", async () => {
     const r = await api("/api/invest/record-sips", { method: "POST", json: { date: isoDay(new Date()) } });
     $("inv-msg").textContent = r.added ? `Recorded ${r.added} SIP(s).` : "All SIPs for this month are already recorded.";

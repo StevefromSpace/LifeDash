@@ -33,6 +33,70 @@ pub fn routes() -> Router<AppState> {
         .route("/api/invest/plans", post(add_plan))
         .route("/api/invest/plans/{id}/done", post(set_done))
         .route("/api/invest/plans/{id}/delete", post(delete_plan))
+        .route("/api/invest/schemes", get(search_schemes))
+        .route("/api/invest/holdings/{id}/amfi", post(link_amfi))
+        .route("/api/invest/nav/refresh", post(refresh_nav))
+}
+
+#[derive(Deserialize)]
+struct SchemeQ {
+    q: String,
+}
+
+async fn search_schemes(
+    State(st): State<AppState>,
+    Query(q): Query<SchemeQ>,
+) -> Result<Json<Value>, ApiError> {
+    with_store(&st, move |s| {
+        Ok(json!(
+            s.search_schemes(&q.q, 20)?
+                .iter()
+                .map(|x| json!({ "code": x.code, "name": x.name, "isin": x.isin }))
+                .collect::<Vec<_>>()
+        ))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct AmfiReq {
+    /// Empty string unlinks.
+    code: String,
+}
+
+async fn link_amfi(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+    Json(req): Json<AmfiReq>,
+) -> Result<Json<Value>, ApiError> {
+    let code = req.code.trim().to_string();
+    if code.len() > 10 || !code.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(bad("AMFI code must be digits"));
+    }
+    with_store(&st, move |s| {
+        s.set_amfi_code(&id, (!code.is_empty()).then_some(code.as_str()))?
+            .then(|| json!({ "ok": true }))
+            .ok_or_else(|| not_found("holding"))
+    })
+    .await
+}
+
+/// Download the whole NAV file (outside the store lock), then store linked NAVs.
+async fn refresh_nav(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let rows = tokio::task::spawn_blocking(crate::nav::fetch_navall)
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error"))?
+        .map_err(|e| {
+            eprintln!("{e}");
+            ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                "could not download NAVs from AMFI; try later",
+            )
+        })?;
+    with_store(&st, move |s| {
+        Ok(json!({ "stored": s.apply_nav_file(&rows)? }))
+    })
+    .await
 }
 
 fn bad(msg: &str) -> ApiError {
@@ -73,6 +137,7 @@ fn position_json(p: &Position) -> Value {
         "sip_day": h.sip_day, "status": h.status, "account": h.account,
         "invested_minor": p.invested_minor, "units_milli": p.units_milli,
         "value_minor": p.value.map(|v| v.1), "value_date": p.value.map(|v| v.0.to_string()),
+        "value_source": p.value_source, "amfi_code": p.amfi_code,
     })
 }
 
@@ -324,6 +389,37 @@ mod tests {
     use super::super::{routes, test_util::*};
     use axum::{body::Body, http::Request};
     use serde_json::json;
+
+    #[tokio::test]
+    async fn link_and_search_schemes() {
+        use lifedash_core::invest_nav::parse_navall;
+        let (_d, st) = test_state();
+        let file = "120503;INF846K01EW2;-;Axis Midcap Fund - Growth;99.5;11-Dec-2026\n";
+        st.store
+            .lock()
+            .unwrap()
+            .apply_nav_file(&parse_navall(file))
+            .unwrap();
+        let app = routes(st.clone());
+        let get = |u: &str| Request::get(u).body(Body::empty()).unwrap();
+        let (c, v) = send(&app, get("/api/invest/schemes?q=axis%20mid")).await;
+        assert_eq!((c.as_u16(), v[0]["code"].as_str()), (200, Some("120503")));
+        let new = json!({ "name": "Axis", "kind": "mutual_fund", "status": "active" });
+        let (_, h) = send(&app, post("/api/invest/holdings", new)).await;
+        let url = format!("/api/invest/holdings/{}/amfi", h["id"].as_str().unwrap());
+        assert_eq!(
+            send(&app, post(&url, json!({ "code": "12x" }))).await.0,
+            400
+        );
+        assert_eq!(
+            send(&app, post(&url, json!({ "code": "120503" }))).await.0,
+            200
+        );
+        let (_, o) = send(&app, get("/api/invest/overview")).await;
+        assert_eq!(o["holdings"][0]["amfi_code"], "120503");
+        let missing = post("/api/invest/holdings/nope/amfi", json!({ "code": "1" }));
+        assert_eq!(send(&app, missing).await.0, 404);
+    }
 
     #[tokio::test]
     async fn fund_sip_value_flow() {

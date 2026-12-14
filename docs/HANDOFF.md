@@ -43,7 +43,7 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 ```
 
 ## Current status
-- **Branch:** `website-money` (PR #2, stacked on PR #1 `phase-0-core`). **Website MVP done 2026-12-13**: Today, Money, Bills/IOUs, Invest, Gym (with weight), Goals, Tasks/Notes/Reading, daily backups, Windows autostart. 61 core + 15 server tests.
+- **Branch:** `website-money` (PR #2, stacked on PR #1 `phase-0-core`). **Website MVP done 2026-12-13**: Today, Money, Bills/IOUs, Invest, Gym (with weight), Goals, Tasks/Notes/Reading, daily backups, Windows autostart. Mutual-fund NAV auto-refresh is written but **uncommitted and unverified** (see Next steps 0).
 - **Install/update on Windows:** `powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1` (release build to `%LOCALAPPDATA%\LifeDash\lifedash-server.exe`, scheduled task `LifeDash` at logon, hidden via `conhost --headless`). Re-run after `git pull`. UI is served from the repo's `app/ui` (path baked at build), so the repo must stay in place.
 - **Data:** `%APPDATA%\LifeDash\lifedash.db` + `lifedash.db.key`. Daily backup (hourly check) to `%APPDATA%\LifeDash\backups\lifedash-YYYY-MM-DD.db` + a key copy; keeps 14. Restore = copy a backup + key back as `lifedash.db`/`lifedash.db.key` with the server stopped.
 - **Windows (website) build needs Strawberry Perl** on PATH (vendored OpenSSL for SQLCipher); installed system-wide via winget. Git Bash's perl fails with `Can't locate Locale/Maketext/Simple.pm`.
@@ -51,6 +51,12 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 - **Waiting on the user:** masked statement + SMS samples from **Kerala Gramin Bank, SBI and Bank of Baroda**.
 
 ## Next steps
+0. **Resume here (paused 2026-12-13 evening, owner winding up).** The AMFI NAV work (Log "invest: AMFI NAV auto-valuation") is **staged but uncommitted** on `website-money`, copied from the agent worktree `.claude/worktrees/agent-ac8609384f1b7ba0a` (that worktree can be deleted). Its fmt/clippy/test run was killed twice because the laptop ran low on memory. Run **one cargo command at a time**, with heavy apps closed and Strawberry perl on PATH:
+   1. `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (expect about 65 core and 16-17 server tests).
+   2. Start the dev server against a scratch DB, link a fund on Invest, press "Refresh NAVs" (real AMFI download), and check that "(NAV)" values appear.
+   3. Commit `feat: AMFI NAV auto-valuation` plus this file, push, and watch CI. `ureq` pulls in `aws-lc-sys`, so cargo-deny may need a `deny.toml` licence tweak.
+   4. Reinstall the release (`scripts/install-windows.ps1`).
+   Then FD auto-value (migration 0008 `invest_fd`) and the CAS PDF import (research a pure-Rust PDF library with password support and its licence).
 1. ~~Android workflow green + APK on phone~~ (done 2026-12-13). Debug package id is `com.lifedash.app.debug`; launch: `adb shell am start -n com.lifedash.app.debug/com.lifedash.app.MainActivity`. `adb` is at `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe` (not on PATH).
 2. CI is green on PR #1: merge it (owner's call).
 2b. ~~Android safe-area bug~~ (fixed in CSS, 2026-12-13; not yet re-checked on phone).
@@ -62,6 +68,14 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 7. Sync per `docs/sync-design.md` (laptop server is a sync peer). Open points: `reconcile` must be order-independent, and a new migration is needed (`user_hlc`, `extra_json`, `sync_*`).
 
 ## Log
+### 2026-12-13 (invest: AMFI NAV auto-valuation)
+- Migration `0007_invest_nav`: `invest_holding.amfi_code`, `invest_nav(scheme_code, date, nav_micro)` (rupees x 10^6, no floats), `amfi_scheme` (name-search cache, replaced each download).
+- `crates/core/src/invest_nav.rs`: `parse_navall`, `value_minor` (i128, half-up), link/search/apply. `apply_nav_file` stores NAVs only for linked funds and refuses an empty file (bad download never wipes the cache).
+- `crates/server/src/nav.rs`: downloads the **whole** `NAVAll.txt` (privacy: AMFI never learns which funds you hold), browser UA, 120s timeout, 64 MiB cap. Daily thread (30s after start, 24h after success, 1h retry). New dep `ureq` 3 (rustls).
+- API: `GET /api/invest/schemes?q=`, `POST /api/invest/holdings/{id}/amfi` `{code}` (empty unlinks), `POST /api/invest/nav/refresh`. Invest page: "Refresh NAVs" button, AMFI search on mutual-fund rows, "(NAV)" next to auto values.
+- Valuation uses NAV only if linked + NAV known + every contribution has units; else falls back to the manual value. **Gap:** auto-SIP contributions have no units, so those funds stay manual until units are entered.
+- **Not done yet:** FD auto-value (migration 0008 `invest_fd`: principal, rate bp, start, maturity, compounding; check against a bank FD calculator), MF Central CAS PDF import (needs research on a pure-Rust, permissively licensed PDF lib that handles password-protected PDFs).
+
 ### 2026-12-13 (Vivid redesign)
 - Owner said the old dark UI felt "abandoned in 2015". New look **Vivid** (owner's pick): light background, colour per area (`[data-area]` on `<body>`: today teal, money green, gym orange, invest blue, bills pink, tasks violet, goals yellow), 2px ink borders, hard shadows, Bricolage Grotesque font (self-hosted, `app/ui/fonts/`). Nav: bottom bar on phones, sidebar ≥900px.
 - **Global quick-add box** at the top of every page (`app/ui/quick.js`): `198 food swiggy` → money entry (extra words become the txn note; `add_quick_entry` gained a `note` param), `70.4kg` → weight, `todo pay rent tomorrow` → task. Money page keeps its own form (account/date pickers).

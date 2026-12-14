@@ -52,6 +52,10 @@ pub struct Position {
     pub invested_minor: i64,
     pub units_milli: i64,
     pub value: Option<(Date, i64)>,
+    /// Linked AMFI scheme code, if any.
+    pub amfi_code: Option<String>,
+    /// Where `value` came from: "nav" (units x latest AMFI NAV) or "manual".
+    pub value_source: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -382,12 +386,12 @@ impl Store {
 
     /// Every holding with invested total, units and latest value.
     pub fn positions(&self) -> Result<Vec<Position>, StoreError> {
-        let mut sums: HashMap<String, (i64, i64)> = HashMap::new();
+        let mut sums: HashMap<String, (i64, i64, i64)> = HashMap::new();
         let mut stmt = self.conn.prepare(
-            "SELECT holding_id, SUM(amount_minor), SUM(COALESCE(units_milli,0)) FROM invest_contrib \
+            "SELECT holding_id, SUM(amount_minor), SUM(COALESCE(units_milli,0)), SUM(units_milli IS NULL) FROM invest_contrib \
              WHERE deleted=0 GROUP BY holding_id",
         )?;
-        for r in stmt.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))? {
+        for r in stmt.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))? {
             let (k, v) = r?;
             sums.insert(k, v);
         }
@@ -400,17 +404,43 @@ impl Store {
             let (k, d, v) = r?;
             latest.insert(k, (parse_date(d)?, v));
         }
+        let mut codes: HashMap<String, String> = HashMap::new();
+        let mut navs: HashMap<String, (Date, i64)> = HashMap::new();
+        let mut stmt = self.conn.prepare(
+            "SELECT id, amfi_code FROM invest_holding WHERE deleted=0 AND amfi_code IS NOT NULL",
+        )?;
+        for r in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+            let (id, code) = r?;
+            if let Some(n) = self.latest_nav(&code)? {
+                navs.insert(code.clone(), n);
+            }
+            codes.insert(id, code);
+        }
         Ok(self
             .list_holdings()?
             .into_iter()
             .map(|h| {
-                let (invested_minor, units_milli) = sums.get(&h.id).copied().unwrap_or((0, 0));
-                let value = latest.get(&h.id).copied();
+                let (invested_minor, units_milli, unitless) =
+                    sums.get(&h.id).copied().unwrap_or((0, 0, 0));
+                let mut value = latest.get(&h.id).copied();
+                let mut value_source = "manual";
+                // NAV value only when every contribution has units, else it would be understated.
+                if let Some(code) = codes.get(&h.id)
+                    && unitless == 0
+                    && units_milli > 0
+                    && let Some((d, nav)) = navs.get(code)
+                    && let Some(v) = crate::invest_nav::value_minor(units_milli, *nav)
+                {
+                    value = Some((*d, v));
+                    value_source = "nav";
+                }
                 Position {
+                    amfi_code: codes.get(&h.id).cloned(),
                     holding: h,
                     invested_minor,
                     units_milli,
                     value,
+                    value_source,
                 }
             })
             .collect())
@@ -654,5 +684,30 @@ mod tests {
         let cards = s.invest_summary(date(2026, 2, 1)).unwrap().cards;
         assert_eq!(cards[1].1, "\u{20B9}1500");
         assert_eq!(cards[1].2, "-\u{20B9}500 (-25.00%)");
+    }
+
+    #[test]
+    fn nav_values_linked_holding_and_falls_back() {
+        use crate::invest_nav::{NavRow, parse_navall};
+        let (_d, mut s) = store();
+        let id = s.add_holding(&fund("Axis Midcap", 0, 1, "active")).unwrap();
+        s.add_contribution(&id, date(2026, 1, 5), 1_000_000, Some(100_000))
+            .unwrap();
+        s.add_value(&id, date(2026, 6, 1), 1_100_000).unwrap();
+        assert!(s.set_amfi_code(&id, Some("120503")).unwrap());
+        // linked but no NAV yet: manual value
+        let p = &s.positions().unwrap()[0];
+        assert_eq!(p.value_source, "manual");
+        let rows = parse_navall("120503;INF846K01EW2;-;Axis Midcap;99.5;11-Dec-2026\n");
+        let _: &[NavRow] = &rows;
+        s.apply_nav_file(&rows).unwrap();
+        let p = &s.positions().unwrap()[0];
+        assert_eq!(p.value_source, "nav");
+        assert_eq!(p.value, Some((date(2026, 12, 11), 995_000))); // 100 units x 99.5
+        // a contribution with unknown units makes the NAV value unreliable: manual again
+        s.add_contribution(&id, date(2026, 2, 5), 500_000, None)
+            .unwrap();
+        assert_eq!(s.positions().unwrap()[0].value_source, "manual");
+        assert!(!s.set_amfi_code("nope", Some("1")).unwrap());
     }
 }
