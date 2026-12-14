@@ -125,3 +125,10 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 
 ### 2026-12-12: decision
 - Desktop changed from a Tauri app to a **local website** (axum server on the laptop, opened in the browser), at the owner's request. Android stays Tauri. The laptop server acts as a sync peer. The Tauri desktop shell remains until the server replaces it.
+
+## 2026-12-14 — Statement import (SBI, Bank of Baroda)
+- `crates/core/src/statement.rs`: `pdf_words` (lopdf 0.48, decrypts with password, walks content streams incl. Form XObjects) → `parse` (finds Date/Narration/Debit/Credit/Balance header, groups rows, checks each row against the running balance; any mismatch aborts the import).
+- Verified on real Sep–Nov SBI (142 lines) and Nov BoB (14 lines) PDFs in `samples/` (gitignored). Rerun: `LIFEDASH_SAMPLE=… LIFEDASH_SAMPLE_PW=… cargo test -p lifedash-core real_sample -- --ignored --nocapture` (prints counts only).
+- `reconcile` now also lets a statement line claim a hand-typed entry with no `line_key` (keeps the typed narration), so typed + imported spends aren't double counted.
+- `POST /api/import/statement?account=NAME`, raw PDF body (10 MiB), password in `x-pdf-password` header. UI: Money → Accounts card → "Import bank statement".
+- Not done: own-account transfers (SBI→BoB/KGB "JOHAN JO/BARB|KLGB") still import as spend/income; Kerala Gramin Bank parser (waiting on samples).
