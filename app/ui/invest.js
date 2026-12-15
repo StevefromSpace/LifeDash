@@ -4,8 +4,7 @@ import { $, api, money, isoDay } from "./api.js";
 const KINDS = { mutual_fund: "Mutual fund", stock: "Stock", fd: "FD", rd: "RD", gold: "Gold", other: "Other" };
 const STATUSES = ["active", "paused", "stopped"];
 
-const TEMPLATE = `
-<header class="topbar"><h1 class="brand">Invest</h1></header>
+const BODY = `
 <div class="grid">
   <section class="card card-spend" aria-labelledby="inv-title">
     <h2 id="inv-title">Portfolio</h2>
@@ -64,7 +63,7 @@ const TEMPLATE = `
       <label for="n-sip">SIP amount (₹, 0 for none)</label><input id="n-sip" type="number" min="0" step="0.01" value="0" inputmode="decimal">
       <label for="n-day">SIP day of month</label><input id="n-day" type="number" min="1" max="31" value="1">
       <label for="n-status">Status</label><select id="n-status"></select>
-      <label for="n-account">Debit account</label><input id="n-account" maxlength="50" placeholder="SBI">
+      <label for="n-account">Debit account</label><select id="n-account"></select>
       <label for="n-note">Platform / folio note</label><input id="n-note" maxlength="200">
       <p class="error" id="n-error" role="alert"></p>
       <button class="btn" type="submit">Add</button>
@@ -146,7 +145,8 @@ async function loadContribs() {
 }
 
 async function load() {
-  const o = await api("/api/invest/overview");
+  const [o, accs] = await Promise.all([api("/api/invest/overview"), api("/api/money/accounts")]);
+  fillSelect($("n-account"), [["", "(None)"], ...accs.map((a) => [a.name, a.name])], true);
   const t = o.totals;
   $("inv-invested").textContent = money(t.invested_minor);
   $("inv-gain").textContent = t.value_minor || t.valued_invested_minor
@@ -192,8 +192,8 @@ async function load() {
   await loadContribs();
 }
 
-export function render(view) {
-  view.innerHTML = TEMPLATE; // static template, no data interpolated
+export function render(view, { embedded = false } = {}) {
+  view.innerHTML = (embedded ? "" : `<header class="topbar"><h1 class="brand">Invest</h1></header>`) + BODY; // static template, no data interpolated
   const today = isoDay(new Date());
   for (const id of ["c-date", "v-date", "p-date"]) $(id).value = today;
   fillSelect($("n-kind"), Object.entries(KINDS));

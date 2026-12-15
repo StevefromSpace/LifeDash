@@ -48,7 +48,9 @@ pub struct PlanMonth {
 }
 
 fn month_index(m: &str) -> Result<i64, LedgerError> {
-    let (y, mo) = m.split_once('-').ok_or(LedgerError::Bad("month must be YYYY-MM".into()))?;
+    let (y, mo) = m
+        .split_once('-')
+        .ok_or(LedgerError::Bad("month must be YYYY-MM".into()))?;
     match (y.parse::<i64>(), mo.parse::<i64>()) {
         (Ok(y), Ok(mo)) if (1..=12).contains(&mo) && y > 0 && m.len() == 7 => Ok(y * 12 + mo - 1),
         _ => bad("month must be YYYY-MM"),
@@ -59,15 +61,19 @@ impl Store {
     pub fn saved_pct(&self) -> Result<i64, LedgerError> {
         Ok(self
             .conn
-            .query_row("SELECT saved_pct FROM money_plan WHERE id=1", [], |r| r.get(0))?)
+            .query_row("SELECT saved_pct FROM money_plan WHERE id=1", [], |r| {
+                r.get(0)
+            })?)
     }
 
     pub fn set_saved_pct(&self, pct: i64) -> Result<(), LedgerError> {
         if !(0..=100).contains(&pct) {
             return bad("saved percentage must be 0 to 100");
         }
-        self.conn
-            .execute("UPDATE money_plan SET saved_pct=?1 WHERE id=1", params![pct])?;
+        self.conn.execute(
+            "UPDATE money_plan SET saved_pct=?1 WHERE id=1",
+            params![pct],
+        )?;
         Ok(())
     }
 
@@ -96,9 +102,10 @@ impl Store {
     }
 
     pub fn delete_money_goal(&self, id: &str) -> Result<(), LedgerError> {
-        let n = self
-            .conn
-            .execute("UPDATE money_goal SET deleted=1 WHERE id=?1 AND deleted=0", params![id])?;
+        let n = self.conn.execute(
+            "UPDATE money_goal SET deleted=1 WHERE id=?1 AND deleted=0",
+            params![id],
+        )?;
         if n == 0 {
             return Err(LedgerError::NotFound);
         }
@@ -113,8 +120,13 @@ impl Store {
              WHERE deleted=0 ORDER BY start_month, name",
         )?;
         let rows = stmt.query_map([], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?,
-                r.get::<_, i64>(3)?, r.get::<_, String>(4)?))
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, String>(4)?,
+            ))
         })?;
         let mut out = Vec::new();
         for row in rows {
@@ -138,11 +150,20 @@ impl Store {
 
     /// The month's plan. `today` only sets the per-day figure (pass the month's last day for a
     /// past month, so days_left is 1).
-    pub fn plan_month(&self, year: i32, month: usize, today: Date) -> Result<PlanMonth, LedgerError> {
+    pub fn plan_month(
+        &self,
+        year: i32,
+        month: usize,
+        today: Date,
+    ) -> Result<PlanMonth, LedgerError> {
         let t = self.month_totals(year, month)?;
         let pct = self.saved_pct()?;
         let ym = format!("{year:04}-{month:02}");
-        let goals_minor: i64 = self.money_goals(&ym)?.iter().map(|g| g.this_month_minor).sum();
+        let goals_minor: i64 = self
+            .money_goals(&ym)?
+            .iter()
+            .map(|g| g.this_month_minor)
+            .sum();
         let end = Date::new(year as i16, month as i8, 1)
             .map_err(|e| LedgerError::Bad(e.to_string()))?
             .last_of_month();
@@ -214,7 +235,8 @@ mod tests {
             txn("food", Direction::Debit, 100_000, Some("Food")),
         ])
         .unwrap();
-        s.add_money_goal("Phone", 3_000_000, 200_000, "2026-12").unwrap();
+        s.add_money_goal("Phone", 3_000_000, 200_000, "2026-12")
+            .unwrap();
         let p = s.plan_month(2026, 12, date(2026, 12, 15)).unwrap();
         // 10,000 income − 1,000 saved − 2,000 goal − 1,000 spent = 6,000 rupees.
         assert_eq!(
@@ -227,7 +249,8 @@ mod tests {
     #[test]
     fn paying_a_bill_does_not_move_left() {
         let (_d, mut s) = store();
-        s.upsert_many(&[txn("pay", Direction::Credit, 1_000_000, None)]).unwrap();
+        s.upsert_many(&[txn("pay", Direction::Credit, 1_000_000, None)])
+            .unwrap();
         let b = s
             .add_bill(BillInput {
                 name: "Internet".into(),
@@ -242,9 +265,16 @@ mod tests {
                 note: None,
             })
             .unwrap();
-        let before = s.plan_month(2026, 12, date(2026, 12, 15)).unwrap().left_minor;
-        s.mark_bill_paid(&b.id, b.next_due, date(2026, 12, 15)).unwrap();
-        let after = s.plan_month(2026, 12, date(2026, 12, 15)).unwrap().left_minor;
+        let before = s
+            .plan_month(2026, 12, date(2026, 12, 15))
+            .unwrap()
+            .left_minor;
+        s.mark_bill_paid(&b.id, b.next_due, date(2026, 12, 15))
+            .unwrap();
+        let after = s
+            .plan_month(2026, 12, date(2026, 12, 15))
+            .unwrap()
+            .left_minor;
         assert_eq!(before, after);
     }
 
@@ -263,9 +293,13 @@ mod tests {
     #[test]
     fn goal_schedule_caps_at_target_and_validates() {
         let (_d, s) = store();
-        s.add_money_goal("Trip", 500_000, 200_000, "2026-11").unwrap();
+        s.add_money_goal("Trip", 500_000, 200_000, "2026-11")
+            .unwrap();
         let g = &s.money_goals("2027-01").unwrap()[0];
-        assert_eq!((g.saved_minor, g.this_month_minor, g.months_left), (500_000, 100_000, 0));
+        assert_eq!(
+            (g.saved_minor, g.this_month_minor, g.months_left),
+            (500_000, 100_000, 0)
+        );
         assert!(s.money_goals("2026-10").unwrap()[0].this_month_minor == 0);
         assert!(s.add_money_goal(" ", 1, 1, "2026-12").is_err());
         assert!(s.add_money_goal("x", 0, 1, "2026-12").is_err());

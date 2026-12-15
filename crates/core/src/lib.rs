@@ -16,6 +16,5 @@ pub mod pots;
 pub mod reading;
 pub mod reconcile;
 pub mod rules;
-pub mod statement;
 pub mod store;
 pub mod tasks;

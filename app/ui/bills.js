@@ -1,84 +1,53 @@
-// Bills, subscriptions and IOUs. Server endpoints: crates/server/src/api/bills.rs.
+// Bills & subscriptions. Server endpoints: crates/server/src/api/bills.rs.
 import { $, api, money, isoDay } from "./api.js";
 
-const TEMPLATE = `
-<header class="topbar"><h1 class="brand">Bills</h1></header>
+const BODY = `
 <div class="grid">
   <section class="card card-spend" aria-labelledby="bl-total-title">
     <h2 id="bl-total-title">Subscriptions &amp; bills</h2>
     <p class="big-number" id="bl-total"></p>
     <p class="muted" id="bl-total-note"></p>
-    <button class="btn" type="button" id="bl-new">Add bill</button>
+    <button class="btn" type="button" id="bl-new">+ Add bill</button>
   </section>
   <section class="card card-wide" id="bl-form-card" aria-labelledby="bl-form-title" hidden>
     <h2 id="bl-form-title">Bill</h2>
     <form id="bl-form" class="stack">
-      <label for="bl-name">Name</label>
-      <input id="bl-name" maxlength="100" placeholder="YouTube Premium" required>
-      <label for="bl-amount">Amount (\u20B9)</label>
-      <input id="bl-amount" type="number" min="0.01" step="0.01" inputmode="decimal" required>
-      <label for="bl-cycle">Repeats</label>
-      <select id="bl-cycle">
-        <option value="monthly">Every month</option>
-        <option value="yearly">Every year</option>
-        <option value="days">Every N days</option>
-        <option value="once">One time</option>
-      </select>
-      <label for="bl-n" id="bl-n-label" hidden>Number of days</label>
-      <input id="bl-n" type="number" min="1" max="3650" value="30" hidden>
-      <label for="bl-due">Next due</label>
-      <input id="bl-due" type="date" required>
-      <label for="bl-end">Ends on (optional, for memberships)</label>
-      <input id="bl-end" type="date">
-      <label for="bl-category">Category</label>
-      <input id="bl-category" maxlength="50" value="Subscriptions">
-      <label for="bl-account">Paid from (account)</label>
-      <input id="bl-account" maxlength="50" placeholder="SBI">
-      <label for="bl-remind">Remind this many days before</label>
-      <input id="bl-remind" type="number" min="0" max="365" value="3">
-      <label for="bl-note">Note</label>
-      <input id="bl-note" maxlength="500">
+      <div class="row-2">
+        <div class="field"><label for="bl-name">Name</label><input id="bl-name" maxlength="100" placeholder="YouTube Premium" required></div>
+        <div class="field"><label for="bl-amount">Amount (\u20B9)</label><input id="bl-amount" type="number" min="0.01" step="0.01" inputmode="decimal" required></div>
+      </div>
+      <div class="row-2">
+        <div class="field"><label for="bl-cycle">Repeats</label>
+          <select id="bl-cycle">
+            <option value="monthly">Every month</option>
+            <option value="yearly">Every year</option>
+            <option value="days">Every N days</option>
+            <option value="once">One time</option>
+          </select>
+        </div>
+        <div class="field"><label for="bl-due">Next due</label><input id="bl-due" type="date" required></div>
+      </div>
+      <div class="field" id="bl-n-wrap" hidden><label for="bl-n" id="bl-n-label">Number of days</label><input id="bl-n" type="number" min="1" max="3650" value="30"></div>
+      <div class="row-2">
+        <div class="field"><label for="bl-category">Category</label><select id="bl-category"></select></div>
+        <div class="field"><label for="bl-account">Paid from (account)</label><select id="bl-account"></select></div>
+      </div>
+      <div class="row-2">
+        <div class="field"><label for="bl-end">Ends on (optional)</label><input id="bl-end" type="date"></div>
+        <div class="field"><label for="bl-remind">Remind days before</label><input id="bl-remind" type="number" min="0" max="365" value="3"></div>
+      </div>
+      <div class="field"><label for="bl-note">Note</label><input id="bl-note" maxlength="500"></div>
       <label class="check"><input id="bl-active" type="checkbox" checked> Active</label>
       <p class="error" id="bl-error" role="alert"></p>
       <div class="row">
-        <button class="btn" type="submit">Save</button>
-        <button class="link-btn" type="button" id="bl-cancel">Cancel</button>
+        <button class="btn" type="submit">Save bill</button>
+        <button class="btn btn-quiet" type="button" id="bl-cancel">Cancel</button>
       </div>
     </form>
   </section>
   <section class="card card-wide" aria-labelledby="bl-list-title">
     <h2 id="bl-list-title">Upcoming</h2>
     <div id="bl-groups"></div>
-  </section>
-  <section class="card" aria-labelledby="iou-title">
-    <h2 id="iou-title">People (IOUs)</h2>
-    <p class="muted">Lending and repaying here does not touch your spending.</p>
-    <ul class="list" id="iou-people"></ul>
-  </section>
-  <section class="card" aria-labelledby="iou-form-title">
-    <h2 id="iou-form-title">Add IOU entry</h2>
-    <form id="iou-form" class="stack">
-      <label for="iou-person">Person</label>
-      <input id="iou-person" list="iou-names" maxlength="60" placeholder="Papa" autocomplete="off" required>
-      <datalist id="iou-names"></datalist>
-      <label for="iou-kind">What happened</label>
-      <select id="iou-kind">
-        <option value="lent">I lent them</option>
-        <option value="borrowed">I borrowed from them</option>
-        <option value="repaid_in">They paid me back</option>
-        <option value="repaid_out">I paid them back</option>
-        <option value="forgave">I forgave what they owe</option>
-        <option value="forgiven">They forgave what I owe</option>
-      </select>
-      <label for="iou-amount">Amount (\u20B9, blank = whole balance when forgiving)</label>
-      <input id="iou-amount" type="number" min="0.01" step="0.01" inputmode="decimal">
-      <label for="iou-date">Date</label>
-      <input id="iou-date" type="date" required>
-      <label for="iou-note">Note</label>
-      <input id="iou-note" maxlength="500">
-      <p class="error" id="iou-error" role="alert"></p>
-      <button class="btn" type="submit">Add</button>
-    </form>
   </section>
 </div>`;
 
@@ -88,10 +57,6 @@ const GROUPS = [
   ["later", "Later"],
   ["ended", "Ended"],
 ];
-const KIND_LABEL = {
-  lent: "Lent", borrowed: "Borrowed", repaid_in: "Paid you back", repaid_out: "You paid back",
-  forgave: "You forgave", forgiven: "They forgave",
-};
 
 let editingId = null;
 let bills = [];
@@ -132,7 +97,7 @@ function billRow(b) {
   li.append(left, txt("span", money(b.amount_minor), "amt"));
   const actions = document.createElement("div");
   actions.className = "row";
-  if (b.active) {
+  if (b.active && (b.group === "overdue" || b.group === "week" || b.days_left <= b.remind_days)) {
     actions.append(btn("Mark paid", `Mark ${b.name} paid`, async () => {
       await api(`/api/bills/${encodeURIComponent(b.id)}/pay`, { method: "POST", json: { due: b.next_due, date: isoDay(new Date()) } });
       load();
@@ -150,8 +115,18 @@ function billRow(b) {
 
 function syncCycle() {
   const days = $("bl-cycle").value === "days";
-  $("bl-n").hidden = !days;
-  $("bl-n-label").hidden = !days;
+  $("bl-n-wrap").hidden = !days;
+}
+
+function fillOptions(sel, items, fallback) {
+  const list = [...items];
+  if (fallback && !list.includes(fallback)) list.unshift(fallback);
+  sel.replaceChildren(...list.map((v) => {
+    const o = document.createElement("option");
+    o.value = v;
+    o.textContent = v || "(None)";
+    return o;
+  }));
 }
 
 function openForm(b) {
@@ -163,8 +138,14 @@ function openForm(b) {
   $("bl-n").value = b ? b.cycle.n : 30;
   $("bl-due").value = b ? b.next_due : isoDay(new Date());
   $("bl-end").value = b && b.end_date ? b.end_date : "";
-  $("bl-category").value = b ? b.category : "Subscriptions";
-  $("bl-account").value = b ? b.account : "";
+  if (b && b.category && ![...$("bl-category").options].some((o) => o.value === b.category)) {
+    fillOptions($("bl-category"), [...$("bl-category").options].map((o) => o.value), b.category);
+  }
+  $("bl-category").value = b ? b.category : ([...$("bl-category").options].some((o) => o.value === "Subscriptions") ? "Subscriptions" : $("bl-category").options[0]?.value || "");
+  if (b && b.account && ![...$("bl-account").options].some((o) => o.value === b.account)) {
+    fillOptions($("bl-account"), [...$("bl-account").options].map((o) => o.value), b.account);
+  }
+  $("bl-account").value = b ? b.account : ($("bl-account").options[0]?.value || "");
   $("bl-remind").value = b ? b.remind_days : 3;
   $("bl-note").value = b && b.note ? b.note : "";
   $("bl-active").checked = b ? b.active : true;
@@ -193,67 +174,15 @@ async function saveBill(e) {
   }
 }
 
-function personRow(p) {
-  const li = document.createElement("li");
-  const owes = p.balance_minor > 0 ? `owes you ${money(p.balance_minor)}` : p.balance_minor < 0 ? `you owe ${money(-p.balance_minor)}` : "settled";
-  const head = document.createElement("div");
-  head.append(txt("strong", p.name), txt("div", owes, "muted"));
-  li.append(head);
-  const quick = document.createElement("div");
-  quick.className = "row";
-  const fill = (kind) => () => {
-    $("iou-person").value = p.name;
-    $("iou-kind").value = kind;
-    $("iou-amount").focus();
-  };
-  quick.append(btn("Lend", `Lend to ${p.name}`, fill("lent")));
-  quick.append(btn("Repaid", `${p.name} repaid`, fill(p.balance_minor < 0 ? "repaid_out" : "repaid_in")));
-  if (p.balance_minor !== 0) {
-    quick.append(btn("Forgive", `Forgive balance with ${p.name}`, async () => {
-      if (!confirm(`Close the ${p.name} balance as forgiven? No income is recorded.`)) return;
-      await api("/api/ious/entries", { method: "POST", json: { person_id: p.id, date: isoDay(new Date()), kind: p.balance_minor > 0 ? "forgave" : "forgiven", amount_minor: 0 } });
-      load();
-    }));
-  }
-  li.append(quick);
-  if (p.entries.length) {
-    const hist = document.createElement("ul");
-    hist.className = "list muted hist";
-    for (const e of p.entries.slice(0, 5)) {
-      const row = document.createElement("li");
-      row.append(txt("span", `${e.date} \u00B7 ${KIND_LABEL[e.kind]}${e.note ? ` \u00B7 ${e.note}` : ""}`), txt("span", money(e.amount_minor), "amt"));
-      row.append(btn("Delete", `Delete ${KIND_LABEL[e.kind]} entry on ${e.date}`, async () => {
-        if (!confirm("Delete this entry?")) return;
-        await api(`/api/ious/entries/${encodeURIComponent(e.id)}/delete`, { method: "POST", json: {} });
-        load();
-      }));
-      hist.append(row);
-    }
-    li.append(hist);
-  }
-  return li;
-}
-
-async function saveIou(e) {
-  e.preventDefault();
-  $("iou-error").textContent = "";
-  try {
-    const { id } = await api("/api/ious/people", { method: "POST", json: { name: $("iou-person").value } });
-    await api("/api/ious/entries", {
-      method: "POST",
-      json: { person_id: id, date: $("iou-date").value, kind: $("iou-kind").value, amount_minor: paise($("iou-amount").value || 0), note: $("iou-note").value || null },
-    });
-    $("iou-amount").value = "";
-    $("iou-note").value = "";
-    load();
-  } catch (err) {
-    $("iou-error").textContent = err.message;
-  }
-}
-
 async function load() {
   const today = isoDay(new Date());
-  const [b, i] = await Promise.all([api(`/api/bills?date=${today}`), api("/api/ious")]);
+  const [b, cats, accs] = await Promise.all([
+    api(`/api/bills?date=${today}`),
+    api("/api/money/categories"),
+    api("/api/money/accounts"),
+  ]);
+  fillOptions($("bl-category"), cats.map((c) => c.name));
+  fillOptions($("bl-account"), ["", ...accs.map((a) => a.name)]);
   bills = b.bills;
   $("bl-total").textContent = `${money(b.monthly_minor)} / month`;
   const active = bills.filter((x) => x.active).length;
@@ -270,23 +199,14 @@ async function load() {
     ul.append(...rows.map(billRow));
     blocks.push(h, ul);
   }
-  $("bl-groups").replaceChildren(...(blocks.length ? blocks : [txt("p", "No bills yet. Add one above.", "muted")]));
-
-  $("iou-people").replaceChildren(...(i.people.length ? i.people.map(personRow) : [txt("li", "Nobody yet")]));
-  $("iou-names").replaceChildren(...i.people.map((p) => {
-    const o = document.createElement("option");
-    o.value = p.name;
-    return o;
-  }));
+  $("bl-groups").replaceChildren(...(blocks.length ? blocks : [txt("p", "No bills yet. Click \"+ Add bill\" above to track your subscriptions and monthly bills.", "muted")]));
 }
 
-export function render(view) {
-  view.innerHTML = TEMPLATE; // static template, no data interpolated
-  $("iou-date").value = isoDay(new Date());
+export function render(view, { embedded = false } = {}) {
+  view.innerHTML = (embedded ? "" : `<header class="topbar"><h1 class="brand">Bills</h1></header>`) + BODY;
   $("bl-new").onclick = () => openForm(null);
   $("bl-cancel").onclick = () => ($("bl-form-card").hidden = true);
   $("bl-cycle").onchange = syncCycle;
   $("bl-form").onsubmit = saveBill;
-  $("iou-form").onsubmit = saveIou;
   return load();
 }

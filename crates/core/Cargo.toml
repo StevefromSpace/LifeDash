@@ -8,7 +8,6 @@ publish = false
 [dependencies]
 getrandom = "0.3"
 jiff = "1.1.1"
-lopdf = { version = "0.48", default-features = false }
 rusqlite = { version = "0.44.0", features = ["bundled-sqlcipher-vendored-openssl"] }
 thiserror = "2.0.21"
 uuid = { version = "1.29.3", features = ["v7"] }

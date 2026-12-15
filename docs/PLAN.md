@@ -202,6 +202,8 @@ Source: `2026 Expense .xlsx` (sheets: Total, Income, Expense, Monthly, Investmen
 Estimates assume about 10–12 hours a week. The app becomes usable after Phase 3, and everything after that ships as safe incremental updates.
 
 > **Status 2026-12-13:** the website MVP (money, bills/IOUs, investments, gym, health, goals, tasks/notes/reading, Today + calendar of due items, daily backups, Windows autostart) is built. Order changed by the owner: website first, then Google Calendar sync and the Android app. See `docs/HANDOFF.md`.
+>
+> **Status 2026-12-15:** Statement import removed; Money redesigned into 5 tabs (`Overview | History | Accounts | Bills | Invest`) with `Month | Week | Day` toggle, IOUs removed from Bills, and Mix look applied. See `docs/HANDOFF.md` for details.
 
 | Phase | Scope | Est. |
 |---|---|---|
