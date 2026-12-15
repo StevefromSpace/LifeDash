@@ -133,3 +133,11 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 - `POST /api/import/statement?account=NAME`, raw PDF body (10 MiB), password in `x-pdf-password` header. UI: Money â†’ Accounts card â†’ "Import bank statement".
 - Not done: own-account transfers (SBIâ†’BoB/KGB "JOHAN JO/BARB|KLGB") still import as spend/income; Kerala Gramin Bank works with the same parser (verified on a real Sep–Dec PDF, 151 lines; KGB paints every word twice, so `pdf_words` drops exact duplicates).
 - Balance guarantee: after every import the server compares the app's balance on the statement's last day (`Store::accounts_on`) with the statement's closing balance and returns `balance_ok`, `app_balance_minor`, `account_starts`. The UI shows a green "matches" line or a red mismatch with the difference, plus a one-click "start this account at the statement's opening balance on its first day" fix that re-runs the import.
+
+## 2026-12-15 — Money planning page (replaces Pots)
+- **Left this month** = income − max(saved-first reserve, invested) − goal set-asides − unpaid bills due ≤ month end − spent. Derived, nothing stored per month, so it applies itself to every income. Paying a bill moves it from "bills" to "spent" and Left does not change. Code: `crates/core/src/plan.rs` (4 tests), migration `0009_plan.sql` (`money_plan.saved_pct` default 10, `money_goal`), `crates/server/src/api/plan.rs` (`GET /api/money/plan?date=`, `POST /api/money/plan/saved`, goals GET/POST/delete).
+- `GET /api/money/summary` (Today cards) now shows Left this month from the same plan.
+- UI: `app/ui/money.js` hero (big Left, stacked colour bar, saved-first %), bills checklist (Paid → `/api/bills/{id}/pay`), goals card. Pots UI is removed. Pots code/routes (`pots.rs`, `/api/money/pots*`, migration 0008) are dormant, delete when sure.
+- Shortcuts (also in the `plan.rs` header): a bill paid in the bank but not marked paid counts twice until marked; EveryDays bills reserve one instalment per month.
+- Not yet: Mix-design nav (Today/Money/More), money-arrived split screen, month-end leftover review, bank-statement auto-marking of bills.
+- Check done on a scratch DB: phone layout renders, Paid keeps Left unchanged. Dark mode and desktop not re-checked.

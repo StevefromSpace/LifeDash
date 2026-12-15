@@ -11,6 +11,7 @@ mod import;
 mod invest;
 mod ledger;
 mod money;
+mod plan;
 mod tasks;
 
 use std::sync::{Arc, Mutex};
@@ -99,6 +100,7 @@ pub fn routes(state: AppState) -> Router {
         .merge(bills::routes())
         .merge(money::routes())
         .merge(ledger::routes())
+        .merge(plan::routes())
         .merge(goals::routes())
         .merge(tasks::routes())
         .merge(invest::routes())

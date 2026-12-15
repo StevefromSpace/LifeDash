@@ -7,7 +7,6 @@ import { matches, toCsv, download, balanceVerdict, payeeGuess } from "./money-to
 
 const SIDE_INCOME = "Side income";
 const ACCOUNT_KEY = "lifedash.money.account";
-const WARN_RATIO = 0.9;
 
 const TEMPLATE = `
 <header class="topbar">
@@ -19,17 +18,21 @@ const TEMPLATE = `
 </header>
 <div class="grid">
   <section class="card card-spend" aria-labelledby="spend-title">
-    <h2 id="spend-title">Left to spend this month</h2>
+    <h2 id="spend-title">Left this month</h2>
     <p class="big-number" id="safe"></p>
-    <p class="muted"><span id="days-left"></span> · <span id="spend-month"></span> spent so far</p>
-    <div id="fill-box" hidden>
-      <p><strong id="to-fill"></strong> is waiting to be put in pots.</p>
-      <button class="btn" type="button" id="fill-open">Fill pots</button>
-    </div>
+    <p class="muted" id="plan-line"></p>
+    <div class="stackbar" id="plan-bar" role="img" aria-label="Where this month's income went"></div>
+    <ul class="legend" id="plan-legend"></ul>
     <div class="row">
-      <button class="btn" type="button" id="import-open">Import statement</button>
+      <button class="btn" type="button" id="income-open">+ Money arrived</button>
+      <button class="btn btn-quiet" type="button" id="import-open">Import statement</button>
       <button class="btn btn-quiet" type="button" id="add-open" aria-label="Add a cash spend">+ Cash</button>
     </div>
+    <div class="row">
+      <label for="saved-pct">Saved first (% of income)</label>
+      <input id="saved-pct" type="number" min="0" max="100" inputmode="numeric" class="narrow">
+    </div>
+    <p class="error" id="plan-error" role="alert"></p>
   </section>
   <section class="card" id="import-box" hidden aria-labelledby="imp-title">
     <h2 id="imp-title">Import statement</h2>
@@ -63,21 +66,23 @@ const TEMPLATE = `
       <p class="muted" id="unknown-note" hidden></p>
     </form>
   </section>
-  <section class="card card-wide" aria-labelledby="bud-title">
-    <h2 id="bud-title">Pots</h2>
-    <ul class="pots" id="budgets"></ul>
-    <p class="error" id="pot-error" role="alert"></p>
-    <details><summary>Month-end: move leftovers</summary>
-      <form id="move-form" class="stack">
-        <label for="move-from">From</label><select id="move-from"></select>
-        <label for="move-to">To</label><select id="move-to"></select>
-        <label for="move-amount">Amount</label><input id="move-amount" inputmode="decimal" required>
-        <button class="btn" type="submit">Move</button>
-      </form>
-    </details>
+  <section class="card" aria-labelledby="bills-title">
+    <h2 id="bills-title">Bills still to pay this month</h2>
+    <ul class="list" id="bills"></ul>
+  </section>
+  <section class="card" aria-labelledby="goals-title">
+    <h2 id="goals-title">Goals (set aside each month)</h2>
+    <ul class="list" id="goals"></ul>
+    <form id="goal-form" class="stack">
+      <input id="goal-name" placeholder="New phone" autocomplete="off" aria-label="Goal name" required>
+      <input id="goal-target" inputmode="decimal" placeholder="Target, e.g. 30000" aria-label="Target in rupees" required>
+      <input id="goal-monthly" inputmode="decimal" placeholder="Per month, e.g. 2000" aria-label="Per month in rupees" required>
+      <p class="error" id="goal-error" role="alert"></p>
+      <button class="btn" type="submit">Add goal</button>
+    </form>
   </section>
   <details class="card card-wide" id="more-box"><summary>More: accounts, entries, categories, year</summary>
-  <p class="muted"><span id="spend-today"></span> spent today · <span id="income-month"></span> in (<span id="own-month"></span> own earnings) · <span id="invest-month"></span> invested</p>
+  <p class="muted"><span id="spend-month"></span> spent this month · <span id="spend-today"></span> spent today · <span id="income-month"></span> in (<span id="own-month"></span> own earnings) · <span id="invest-month"></span> invested</p>
   <div class="grid">
   <section class="card" aria-labelledby="cat-title">
     <h2 id="cat-title">By category</h2>
@@ -247,67 +252,70 @@ function txnRow(t) {
   return el;
 }
 
-let pots = null;
+const PLAN_COLORS = ["#64748b", "#ef6c3b", "#18b368", "#3b82f6", "#a855f7"];
 
-/** A pot: left now, spent this month; red with a "cover from" button when Buffer ran dry. */
-function potRow(p) {
-  const red = p.balance_minor < 0;
-  const left = p.balance_minor + p.spent_minor;
-  const warn = red || (left > 0 && p.spent_minor > left * WARN_RATIO);
-  const bar = h("progress", { class: warn ? "bar bar-warn" : "bar", max: Math.max(left, 1), "aria-label": `${p.name} spent vs filled` });
-  bar.value = Math.min(p.spent_minor, Math.max(left, 1));
-  const note = red ? " (overspent)" : p.covered_minor ? ` (Buffer covered ${money(p.covered_minor)})` : "";
-  const row = h("li", { class: red ? "pot pot-red" : "pot" },
-    h("span", { class: "pot-name", text: p.name }),
-    h("strong", { class: "pot-left", text: money(p.balance_minor) }),
-    bar,
-    h("span", { class: "muted", text: `${money(p.spent_minor)} spent${note}` }));
-  if (red) {
-    const donors = pots.pots.filter((d) => d.name !== p.name && d.balance_minor > 0);
-    const from = select(donors.map((d) => d.name));
-    const need = -p.balance_minor;
-    row.append(h("span", {}, h("label", { text: "Cover from " }, from),
-      h("button", { class: "btn", type: "button", text: `Cover ${money(need)}`, disabled: !donors.length,
-        onclick: () => potMove(from.value, p.name, rupees(need), "cover") })));
-  }
-  return row;
+/** Plan date: today for the current month, else the month's last day (days_left = 1). */
+function planDate() {
+  const { from, to } = monthRange();
+  const t = isoDay(new Date());
+  return t >= from && t <= to ? t : to;
 }
 
-async function potMove(from, to, amount, kind) {
-  await guarded($("pot-error"), async () => {
-    await api("/api/money/pots/move", { method: "POST", json: { date: isoDay(new Date()), from, to, amount, kind } });
-    await load();
-  });
+function renderPlan(p) {
+  $("safe").textContent = (p.left_minor < 0 ? "\u2212" : "") + money(Math.abs(p.left_minor));
+  $("safe").classList.toggle("neg", p.left_minor < 0);
+  $("spend-title").textContent = p.left_minor < 0 ? "Over this month by" : "Left this month";
+  $("plan-line").textContent =
+    `Income ${money(p.income_minor)} \u2212 saved first ${money(Math.max(p.saved_reserve_minor, p.invested_minor))} \u2212 goals ${money(p.goals_minor)} ` +
+    `\u2212 bills ${money(p.bills_unpaid_minor)} \u2212 spent ${money(p.spend_minor)}` +
+    (p.left_minor > 0 ? ` \u00b7 about ${money(p.per_day_minor)} a day for ${p.days_left} days` : "");
+  const parts = [
+    ["Saved first", Math.max(p.saved_reserve_minor, p.invested_minor)],
+    ["Goals", p.goals_minor], ["Bills", p.bills_unpaid_minor], ["Spent", p.spend_minor],
+  ].filter(([, v]) => v > 0);
+  const total = Math.max(p.income_minor, parts.reduce((s, [, v]) => s + v, 0)) || 1;
+  $("plan-bar").replaceChildren(...parts.map(([n, v], i) =>
+    h("i", { style: `width:${(v / total) * 100}%;background:${PLAN_COLORS[i % PLAN_COLORS.length]}`, title: `${n} ${money(v)}` })));
+  $("plan-legend").replaceChildren(...parts.map(([n, v], i) =>
+    h("li", {}, h("b", { style: `background:${PLAN_COLORS[i % PLAN_COLORS.length]}` }), `${n} ${money(v)}`)));
+  if (document.activeElement !== $("saved-pct")) $("saved-pct").value = p.saved_pct;
+  $("goals").replaceChildren(...(p.goals.length ? p.goals.map(goalRow) : [li("No goals yet", "")]));
 }
 
-/** Split "to fill" money into pots, prefilled from last plan (Invest first), capped at what's there. */
-function fillDialog() {
-  let left = pots.to_fill_minor;
-  const inputs = pots.pots.map((p) => {
-    const v = Math.min(p.plan_minor, Math.max(left, 0));
-    left -= v;
-    return [p.name, h("input", { inputmode: "decimal", value: v ? rupees(v) : "" })];
-  });
-  const err = h("p", { class: "error", role: "alert" });
-  const d = h("dialog", { class: "card" },
-    h("h2", { text: `Fill pots: ${money(pots.to_fill_minor)} to fill` }),
-    ...inputs.map(([n, i], k) => field(`fill-${k}`, n, i)),
-    err,
-    h("button", { class: "btn", type: "button", text: "Save", onclick: () => guarded(err, async () => {
-      await api("/api/money/pots/fill", { method: "POST",
-        json: { date: isoDay(new Date()), items: inputs.map(([pot, i]) => ({ pot, amount: i.value })) } });
-      d.close(); d.remove(); await load();
-    }) }),
-    h("button", { class: "btn", type: "button", text: "Cancel", onclick: () => { d.close(); d.remove(); } }));
-  document.body.append(d);
-  d.showModal();
+function goalRow(g) {
+  const el = li(g.name, `${money(g.saved_minor)} of ${money(g.target_minor)}`);
+  el.append(
+    h("progress", { class: "bar", max: g.target_minor, value: g.saved_minor, "aria-label": `${g.name} saved` }),
+    h("span", { class: "muted", text: g.months_left ? `${money(g.this_month_minor)} this month \u00b7 ${g.months_left} months left` : "Reached" }),
+    h("button", { type: "button", class: "link-btn", text: "Delete", "aria-label": `Delete goal ${g.name}`, onclick: async () => {
+      if (!confirm(`Delete goal "${g.name}"?`)) return;
+      await api("/api/money/goals/delete", { method: "POST", json: { id: g.id } });
+      load();
+    } }));
+  return el;
+}
+
+async function renderBills() {
+  const { to } = monthRange();
+  const today = isoDay(new Date());
+  const { bills } = await api(`/api/bills?date=${today}`);
+  const due = bills.filter((b) => b.active && b.next_due <= to);
+  $("bills").replaceChildren(...(due.length ? due.map((b) => {
+    const el = li(`${b.name} \u00b7 due ${b.next_due.slice(8)}`, money(b.amount_minor), b.group === "overdue" ? "due-soon" : "");
+    el.append(h("button", { type: "button", class: "btn btn-quiet", text: "Paid", "aria-label": `Mark ${b.name} paid`, onclick: () =>
+      guarded($("plan-error"), async () => {
+        await api(`/api/bills/${encodeURIComponent(b.id)}/pay`, { method: "POST", json: { due: b.next_due, date: today } });
+        load();
+      }) }));
+    return el;
+  }) : [li("All paid for this month", "")]));
 }
 
 async function load() {
   const { from, to } = monthRange();
   const [txns, p] = await Promise.all([
     api(`/api/txns?from=${from}&to=${to}`),
-    api(`/api/money/pots?month=${$("month").value}`),
+    api(`/api/money/plan?date=${planDate()}`),
     // refresh balances after any write
     api("/api/money/accounts").then((a) => (meta.accounts = a)),
   ]);
@@ -327,19 +335,8 @@ async function load() {
   $("own-month").textContent = money(sum(incomes.filter((t) => t.income_source === SIDE_INCOME)));
   $("invest-month").textContent = money(sum(invest));
 
-  pots = p;
-  $("safe").textContent = money(p.safe_minor);
-  const [yy, mm] = $("month").value.split("-").map(Number);
-  const now = new Date();
-  const left = now.getFullYear() === yy && now.getMonth() + 1 === mm ? new Date(yy, mm, 0).getDate() - now.getDate() + 1 : 0;
-  $("days-left").textContent = left ? `${left} day${left === 1 ? "" : "s"} left` : "Month closed";
-  $("fill-box").hidden = p.to_fill_minor <= 0;
-  $("to-fill").textContent = money(p.to_fill_minor);
-  $("budgets").replaceChildren(...p.pots.map(potRow));
-  const names = ["To fill", ...p.pots.map((x) => x.name)];
-  $("move-from").replaceChildren(...select(names, "Buffer").children);
-  $("move-to").replaceChildren(...select(names, "Invest").children);
-  $("move-to").value = "Invest";
+  renderPlan(p);
+  renderBills();
   $("accounts").replaceChildren(...meta.accounts.map((a) => li(`${a.name} (${a.kind})`, money(a.balance_minor))));
 
   const byCat = new Map();
@@ -459,14 +456,27 @@ export async function render(view) {
   $("month").onchange = load;
   for (const id of ["f-q", "f-cat", "f-acc"]) $(id).oninput = renderTxns;
   $("check-form").onsubmit = checkBalance;
-  $("fill-open").onclick = fillDialog;
+  $("income-open").onclick = () => {
+    $("add-box").hidden = false;
+    $("entry-text").value = "Income(";
+    $("entry-text").focus();
+  };
+  $("saved-pct").onchange = () => guarded($("plan-error"), async () => {
+    await api("/api/money/plan/saved", { method: "POST", json: { pct: Number($("saved-pct").value) } });
+    load();
+  });
+  $("goal-form").onsubmit = (e) => {
+    e.preventDefault();
+    guarded($("goal-error"), async () => {
+      await api("/api/money/goals", { method: "POST", json: {
+        name: $("goal-name").value, target: $("goal-target").value, monthly: $("goal-monthly").value,
+        start_month: $("month").value } });
+      $("goal-form").reset();
+      load();
+    });
+  };
   $("import-open").onclick = () => { $("import-box").hidden = !$("import-box").hidden; };
   $("add-open").onclick = () => { $("add-box").hidden = !$("add-box").hidden; if (!$("add-box").hidden) $("entry-text").focus(); };
-  $("move-form").onsubmit = (e) => {
-    e.preventDefault();
-    const pick = (id) => ($(id).value === "To fill" ? null : $(id).value);
-    potMove(pick("move-from"), pick("move-to"), $("move-amount").value, "sweep");
-  };
   $("import-form").onsubmit = importStatement;
   $("csv-month").onclick = () => download(`lifedash-${$("month").value}.csv`, toCsv(monthTxns.filter((t) => matches(t, filters()))));
   await loadMeta();

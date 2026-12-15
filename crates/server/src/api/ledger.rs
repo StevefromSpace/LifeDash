@@ -128,7 +128,7 @@ impl From<LedgerError> for ApiError {
     }
 }
 
-fn amount(s: &str) -> Result<i64, ApiError> {
+pub(super) fn amount(s: &str) -> Result<i64, ApiError> {
     entry::to_minor(s.trim()).ok_or_else(|| {
         ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -138,7 +138,7 @@ fn amount(s: &str) -> Result<i64, ApiError> {
 }
 
 /// "YYYY-MM", validated by parsing its first day.
-fn month_ok(m: &str) -> Result<(i32, usize), ApiError> {
+pub(super) fn month_ok(m: &str) -> Result<(i32, usize), ApiError> {
     let d: Date = format!("{m}-01")
         .parse()
         .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "month must be YYYY-MM"))?;
@@ -146,7 +146,7 @@ fn month_ok(m: &str) -> Result<(i32, usize), ApiError> {
 }
 
 /// Paise as "â‚¹1,23,456" (whole rupees, Indian digit grouping).
-fn fmt_inr(minor: i64) -> String {
+pub(super) fn fmt_inr(minor: i64) -> String {
     let rupees = minor.unsigned_abs() / 100;
     let digits = rupees.to_string();
     let (head, last3) = digits.split_at(digits.len().saturating_sub(3));
@@ -514,33 +514,18 @@ async fn summary(
     Query(q): Query<DateQ>,
 ) -> Result<Json<Value>, ApiError> {
     with_store(&st, move |s| {
-        let month = format!("{:04}-{:02}", q.date.year(), q.date.month());
-        let t = s.month_totals(
-            i32::from(q.date.year()),
-            usize::try_from(q.date.month()).unwrap_or(1),
-        )?;
-        let p = s.pots(&month)?;
-        let red = p.pots.iter().filter(|x| x.balance_minor < 0).count();
+        let p = super::plan::plan_json(s, q.date)?;
+        let left = p["left_minor"].as_i64().unwrap_or(0);
+        let per_day = p["per_day_minor"].as_i64().unwrap_or(0);
+        let spend = p["spend_minor"].as_i64().unwrap_or(0);
+        let income = p["income_minor"].as_i64().unwrap_or(0);
         let balance: i64 = s.accounts()?.iter().map(|a| a.balance_minor).sum();
-        let budget_note = if red == 0 {
-            String::new()
-        } else {
-            format!(
-                " \u{b7} {red} pot{} overspent",
-                if red == 1 { "" } else { "s" }
-            )
-        };
-        let fill_note = if p.to_fill_minor > 0 {
-            format!("{} waiting to be put in pots", fmt_inr(p.to_fill_minor))
-        } else {
-            "left across your spending pots".to_string()
-        };
         Ok(json!({
             "cards": [
-                { "title": "Safe to spend", "value": fmt_inr(p.safe_minor), "detail": fill_note },
-                { "title": "Spent this month", "value": fmt_inr(t.spend_minor),
-                  "detail": format!("{} in \u{b7} {} invested{budget_note}",
-                                    fmt_inr(t.income_minor), fmt_inr(t.invested_minor)) },
+                { "title": "Left this month", "value": fmt_inr(left),
+                  "detail": format!("about {} a day for {} days", fmt_inr(per_day), p["days_left"]) },
+                { "title": "Spent this month", "value": fmt_inr(spend),
+                  "detail": format!("{} in", fmt_inr(income)) },
                 { "title": "Total balance", "value": fmt_inr(balance),
                   "detail": "all accounts and wallets" },
             ],
@@ -658,7 +643,7 @@ mod tests {
         assert_eq!(y["closing_minor"], 1_002_700 + 50_000 - 12_050);
 
         let (_, sm) = send(&app, get("/api/money/summary?date=2027-01-15")).await;
-        assert_eq!(sm["cards"][0]["title"], "Safe to spend");
+        assert_eq!(sm["cards"][0]["title"], "Left this month");
         assert!(sm["due"].as_array().unwrap().is_empty());
 
         let a = post(
