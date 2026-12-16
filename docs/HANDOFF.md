@@ -69,6 +69,9 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 7. Sync per `docs/sync-design.md` (laptop server is a sync peer). Open points: `reconcile` must be order-independent, and a new migration is needed (`user_hlc`, `extra_json`, `sync_*`).
 
 ## Log
+### 2026-12-17 — Debug APK installed on Samsung Galaxy A16 (`SM-A166P`)
+- Downloaded `lifedash-debug-apk` from GitHub Actions run `49870704160` (`website-money`), replaced the previous debug install on `R9ZY30NJKNT` (`SM-A166P`, different runner debug signature), and launched `com.lifedash.app.debug/com.lifedash.app.MainActivity`. Next for phone: either wire embedded `lifedash-server` into `app/src-tauri` for standalone DB/API, or run `scripts/phone-access.ps1` once Tailscale is installed.
+
 ### 2026-12-16 (night) — Day-first Overview polish, category budgets & rename/delete
 - **Day-first Overview (`app/ui/money.js`):** flipped period toggle to `Day | Week | Month` (defaulting to `Day`); Day and Week always track spending (never income/left), with no `Invested ₹0.00` or middle `#hero-stats` boxes and no top-right `#month` picker. Added `↓/↑ X% vs <prev>` delta in Week and Month modes.
 - **Balanced 3-column layout (`app/ui/money.js`):** moved `Where it went` under `Income` (column 3) with category `%` labels, capped recent entries under `Spending` to 3, and scoped `Monthly bills` and `Income` to the full month (`monthRange()`) across all period modes.
