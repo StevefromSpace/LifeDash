@@ -69,6 +69,16 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 7. Sync per `docs/sync-design.md` (laptop server is a sync peer). Open points: `reconcile` must be order-independent, and a new migration is needed (`user_hlc`, `extra_json`, `sync_*`).
 
 ## Log
+### 2026-12-16 (night) — Day-first Overview polish, category budgets & rename/delete
+- **Day-first Overview (`app/ui/money.js`):** flipped period toggle to `Day | Week | Month` (defaulting to `Day`); Day and Week always track spending (never income/left), with no `Invested ₹0.00` or middle `#hero-stats` boxes and no top-right `#month` picker. Added `↓/↑ X% vs <prev>` delta in Week and Month modes.
+- **Balanced 3-column layout (`app/ui/money.js`):** moved `Where it went` under `Income` (column 3) with category `%` labels, capped recent entries under `Spending` to 3, and scoped `Monthly bills` and `Income` to the full month (`monthRange()`) across all period modes.
+- **Category dropdown, budgets, rename & delete (`crates/core/src/ledger.rs`, `crates/server/src/api/ledger.rs`, `app/ui/money.js`):** replaced category chips in `Spending` with `<select id="entry-category">`; added `rename_category` / `delete_category` (`POST /api/money/categories/rename`, `POST /api/money/categories/delete`); clicking any category pill in `Accounts → Categories` opens a modal to rename, set an optional monthly budget (`/api/money/budgets`), or delete it; Month-mode `Where it went` shows `₹spent / ₹budget` (`bar-warn` red when over). Rebuilt `lifedash-server.exe` and restarted `LifeDash` task.
+
+### 2026-12-16 (late) — Week spent display, linked categories, and Overview card polish
+- **Week mode hero (`app/ui/money.js`):** when `incomeMinor === 0`, Week mode now shows `"Spent this week"` (`₹...`, positive) instead of `"Over this week by −₹..."`, matching Day mode.
+- **Linked categories (`app/ui/money.js`):** removed the 8-chip cap in `Spending` (`paintChips`) and filtered `Income / Transfer / Investment` out of `Accounts → Categories` pills, so every category added in `Accounts` appears immediately as a chip in `Spending`.
+- **UI polish (`app/ui/style.css`):** refined card padding, borders, pill badges, `.bill-circle.paid` contrast, hover states, and `Add expense` / `Move money` button styling across `Spending`, `Monthly bills`, and `Income`.
+
 ### 2026-12-16 — Backend bill-payment guard & dead code cleanup
 - **Bill duplicate-payment guard (`crates/core/src/bills.rs`):** `mark_bill_paid` now checks if a non-deleted `bill-{id}-%` transaction already exists on `paid_on`; if `due > paid_on`, it returns an error (`"already marked paid today"`), preventing infinite same-day future-month clicks at the core layer too. Added unit test `rejects_future_repeat_paid_same_day`.
 - **Dead code & license cleanup:** deleted dormant `crates/core/src/pots.rs` (removed `pub mod pots;` from `crates/core/src/lib.rs`, kept `migrations/0008_pots.sql` per additive-migration rule), deleted unused `app/ui/money-setup.js`, and added Space Grotesk's copyright notice to `app/ui/fonts/OFL.txt`.

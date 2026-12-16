@@ -28,29 +28,24 @@ const SHELL = `
 const OVERVIEW = `
 <div class="money-toolbar">
   <div class="seg" role="group" aria-label="Period">
-    <button type="button" class="seg-btn" id="view-month" aria-pressed="true">Month</button>
+    <button type="button" class="seg-btn" id="view-day" aria-pressed="true">Day</button>
     <button type="button" class="seg-btn" id="view-week" aria-pressed="false">Week</button>
-    <button type="button" class="seg-btn" id="view-day" aria-pressed="false">Day</button>
+    <button type="button" class="seg-btn" id="view-month" aria-pressed="false">Month</button>
   </div>
   <div class="period-nav">
     <button type="button" class="icon-btn icon-sm" id="prev-period" aria-label="Previous period">&lsaquo;</button>
     <h2 class="period-title" id="period-label"></h2>
     <button type="button" class="icon-btn icon-sm" id="next-period" aria-label="Next period">&rsaquo;</button>
   </div>
-  <label class="month-pick">
-    <span class="visually-hidden">Jump to month</span>
-    <input type="month" id="month">
-  </label>
 </div>
 <div class="grid">
   <section class="card card-wide money-hero" aria-labelledby="spend-title">
     <div class="hero-top">
       <div class="hero-left">
-        <p class="muted" id="spend-title">Left this month</p>
+        <p class="muted" id="spend-title">Spent today</p>
         <p class="big-number" id="safe"></p>
         <p class="muted" id="plan-line"></p>
       </div>
-      <div class="hero-stats" id="hero-stats"></div>
     </div>
     <div class="stackbar" id="plan-bar" role="img" aria-label="Where this period's money went"></div>
     <ul class="legend" id="plan-legend"></ul>
@@ -71,14 +66,14 @@ const OVERVIEW = `
         </div>
         <form id="entry-form" class="stack">
           <div class="row-2">
-            <input id="entry-amount" inputmode="text" placeholder="0.00 or Food(198)" autocomplete="off" aria-label="Amount in rupees or quick entry" required>
-            <input id="entry-note" placeholder="What for? (optional)" autocomplete="off" maxlength="60" aria-label="What for">
+            <input id="entry-amount" inputmode="text" placeholder="0.00 or Food(98)" autocomplete="off" aria-label="Amount in rupees or quick entry" required>
+            <input id="entry-note" placeholder="Note (optional)" autocomplete="off" maxlength="60" aria-label="What for">
           </div>
           <div class="row-2">
-            <input id="entry-date" type="date" required aria-label="Date">
+            <select id="entry-category" aria-label="Category"></select>
             <select id="entry-account" aria-label="Account"></select>
           </div>
-          <div class="chips" id="chips" role="group" aria-label="Category"></div>
+          <input id="entry-date" type="date" required aria-label="Date">
           <datalist id="cat-names"></datalist>
           <p class="error" id="entry-error" role="alert"></p>
           <button class="btn btn-full" type="submit">Add expense</button>
@@ -97,14 +92,6 @@ const OVERVIEW = `
           <button class="btn btn-full" type="submit">Move money</button>
         </form>
         <ul class="list mini-txns" id="recent-txns"></ul>
-      </section>
-
-      <section class="card" aria-labelledby="cat-title">
-        <div class="card-head">
-          <h2 id="cat-title">Where it went</h2>
-          <button type="button" class="chip" id="open-cats">Categories</button>
-        </div>
-        <ul class="list" id="categories"></ul>
       </section>
     </div>
 
@@ -140,6 +127,14 @@ const OVERVIEW = `
           <button class="btn btn-full" type="submit">Add income</button>
         </form>
         <ul class="list inc-list" id="income-list"></ul>
+      </section>
+
+      <section class="card" aria-labelledby="cat-title">
+        <div class="card-head">
+          <h2 id="cat-title">Where it went</h2>
+          <button type="button" class="chip" id="open-cats">Categories</button>
+        </div>
+        <ul class="list" id="categories"></ul>
       </section>
     </div>
   </div>
@@ -208,7 +203,7 @@ const ACCOUNTS = `
 
 let meta = { categories: [], accounts: [], sources: [] };
 let monthTxns = [];
-let periodMode = "month"; // "month" | "week" | "day"
+let periodMode = "day"; // "day" | "week" | "month"
 let anchorDate = new Date();
 let activeTab = "overview";
 let currentMonth = isoDay(new Date()).slice(0, 7);
@@ -260,16 +255,13 @@ function shiftPeriod(delta) {
     const [y, m] = currentMonth.split("-").map(Number);
     const dt = new Date(y, m - 1 + delta, 1);
     currentMonth = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
-    $("month").value = currentMonth;
     anchorDate = dt;
   } else if (periodMode === "week") {
     anchorDate = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), anchorDate.getDate() + delta * 7);
     currentMonth = isoDay(anchorDate).slice(0, 7);
-    $("month").value = currentMonth;
   } else {
     anchorDate = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), anchorDate.getDate() + delta);
     currentMonth = isoDay(anchorDate).slice(0, 7);
-    $("month").value = currentMonth;
     for (const id of ["entry-date", "inc-date", "tr-date"]) $(id).value = isoDay(anchorDate);
   }
   loadOverview();
@@ -342,6 +334,65 @@ function openingDialog(a) {
   dlg.showModal();
   bal.lastChild.focus();
   bal.lastChild.select();
+}
+
+async function categoryDialog(name) {
+  const dlg = $("edit-dialog");
+  const err = h("p", { class: "error", role: "alert" });
+  const input = field("cat-rename", "Category name", h("input", { autocomplete: "off", required: true }));
+  input.lastChild.value = name;
+  const bud = field("cat-budget", "Monthly budget (optional, \u20b9)", h("input", { inputmode: "decimal", placeholder: "No limit (or 0 to clear)", autocomplete: "off" }));
+  let origBud = "";
+  try {
+    const rows = await api(`/api/money/budgets?month=${currentMonth}`);
+    const hit = rows.find((b) => b.category === name && b.budget_minor > 0);
+    if (hit) {
+      origBud = rupees(hit.budget_minor);
+      bud.lastChild.value = origBud;
+    }
+  } catch { /* ignore */ }
+  const delBtn = h("button", {
+    type: "button",
+    class: "btn btn-quiet",
+    text: "Delete",
+    style: "color:var(--danger)",
+    onclick: () =>
+      guarded(err, async () => {
+        if (!confirm(`Delete category "${name}"? Past entries keep their label.`)) return;
+        await api("/api/money/categories/delete", { method: "POST", json: { name } });
+        dlg.close();
+        reloadActive();
+      }),
+  });
+  const form = h(
+    "form",
+    { class: "stack", method: "dialog" },
+    h("h2", { id: "edit-title", text: "Edit category" }),
+    input, bud, err,
+    h("div", { class: "row" },
+      h("button", { class: "btn", type: "submit", text: "Save" }),
+      delBtn,
+      h("button", { class: "btn btn-quiet", type: "button", text: "Cancel", onclick: () => dlg.close() })),
+  );
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    guarded(err, async () => {
+      const next = input.lastChild.value.trim();
+      if (next !== name) {
+        await api("/api/money/categories/rename", { method: "POST", json: { old: name, new: next } });
+      }
+      const budVal = bud.lastChild.value.trim();
+      if (budVal !== origBud) {
+        await api("/api/money/budgets", { method: "POST", json: { category: next, amount: budVal || "0" } });
+      }
+      dlg.close();
+      reloadActive();
+    });
+  };
+  dlg.replaceChildren(form);
+  dlg.showModal();
+  input.lastChild.focus();
+  input.lastChild.select();
 }
 
 function editDialog(t) {
@@ -429,26 +480,52 @@ function planDate() {
   return t >= from && t <= to ? t : to;
 }
 
-function renderHero(p, cats, spendMinor, incomeMinor, investPeriod) {
+function prevRange() {
+  if (periodMode === "month") {
+    const [y, m] = currentMonth.split("-").map(Number);
+    const dt = new Date(y, m - 2, 1);
+    const ym = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
+    const last = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate();
+    return {
+      from: `${ym}-01`,
+      to: `${ym}-${String(last).padStart(2, "0")}`,
+      label: dt.toLocaleDateString("en-US", { month: "short" }),
+    };
+  }
+  if (periodMode === "week") {
+    const { start, end } = weekRange(anchorDate);
+    const s = new Date(start.getFullYear(), start.getMonth(), start.getDate() - 7);
+    const e = new Date(end.getFullYear(), end.getMonth(), end.getDate() - 7);
+    return { from: isoDay(s), to: isoDay(e), label: "last week" };
+  }
+  const d = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), anchorDate.getDate() - 1);
+  return { from: isoDay(d), to: isoDay(d), label: "yesterday" };
+}
+
+function periodDeltaText(spendMinor, prevSpendMinor, label) {
+  if (periodMode === "day" || !spendMinor || !prevSpendMinor) return "";
+  const diff = spendMinor - prevSpendMinor;
+  if (diff === 0) return `same as ${label}`;
+  const pct = Math.round((Math.abs(diff) / prevSpendMinor) * 100);
+  return `${diff < 0 ? "\u2193" : "\u2191"} ${pct}% vs ${label}`;
+}
+
+function renderHero(p, cats, spendMinor, incomeMinor, investPeriod, deltaText) {
   const savedMonth = Math.max(p.saved_reserve_minor, p.invested_minor) + p.goals_minor;
+  const suffix = deltaText ? ` \u00b7 ${deltaText}` : "";
   if (periodMode === "day") {
-    if (incomeMinor > 0) {
-      const left = incomeMinor - spendMinor;
-      $("spend-title").textContent = left < 0 ? "Over today by" : "Net today";
-      $("safe").textContent = (left < 0 ? "\u2212" : "") + money(Math.abs(left));
-      $("safe").classList.toggle("neg", left < 0);
-    } else {
-      $("spend-title").textContent = "Spent on this day";
-      $("safe").textContent = money(spendMinor);
-      $("safe").classList.remove("neg");
-    }
-    $("plan-line").textContent = `Income ${money(incomeMinor)} \u00b7 spent ${money(spendMinor)}`;
+    const isToday = isoDay(anchorDate) === isoDay(new Date());
+    $("spend-title").textContent = isToday ? "Spent today" : "Spent on this day";
+    $("safe").textContent = money(spendMinor);
+    $("safe").classList.remove("neg");
+    const base = spendMinor > 0 ? `${cats.length} categor${cats.length === 1 ? "y" : "ies"}` : "No spending logged";
+    $("plan-line").textContent = `${base}${suffix}`;
   } else if (periodMode === "week") {
-    const left = incomeMinor - spendMinor;
-    $("safe").textContent = (left < 0 ? "\u2212" : "") + money(Math.abs(left));
-    $("safe").classList.toggle("neg", left < 0);
-    $("spend-title").textContent = left < 0 ? "Over this week by" : "Left this week";
-    $("plan-line").textContent = `Income ${money(incomeMinor)} \u00b7 spent ${money(spendMinor)}`;
+    $("spend-title").textContent = "Spent this week";
+    $("safe").textContent = money(spendMinor);
+    $("safe").classList.remove("neg");
+    const base = spendMinor > 0 ? `${cats.length} categor${cats.length === 1 ? "y" : "ies"} this week` : "No spending logged";
+    $("plan-line").textContent = `${base}${suffix}`;
   } else {
     const left = p.left_minor;
     $("safe").textContent = (left < 0 ? "\u2212" : "") + money(Math.abs(left));
@@ -457,33 +534,26 @@ function renderHero(p, cats, spendMinor, incomeMinor, investPeriod) {
     const parts = [`Income ${money(incomeMinor)}`, `spent ${money(spendMinor)}`];
     if (p.bills_unpaid_minor > 0) parts.push(`bills ${money(p.bills_unpaid_minor)}`);
     if (savedMonth > 0) parts.push(`saved ${money(savedMonth)}`);
+    if (deltaText) parts.push(deltaText);
     $("plan-line").textContent = parts.join(" \u00b7 ");
   }
-
-  const boxes = cats.slice(0, 3).map(([name, val]) => ({ name, val }));
-  if (periodMode === "month") boxes.push({ name: "Bills due", val: p.bills_unpaid_minor });
-  else boxes.push({ name: "Invested", val: investPeriod });
-  $("hero-stats").replaceChildren(
-    ...boxes.map((b) =>
-      h("div", { class: "hero-stat" }, h("span", { class: "muted", text: b.name }), h("strong", { text: money(b.val) }))),
-  );
 
   const segs = cats.slice(0, 4).map(([n, v], i) => [n, v, COLORS[i % COLORS.length]]);
   const rest = cats.slice(4).reduce((s, [, v]) => s + v, 0);
   if (rest > 0) segs.push(["Other", rest, COLORS[4]]);
   if (periodMode === "month" && p.bills_unpaid_minor > 0) segs.push(["Bills due", p.bills_unpaid_minor, COLORS[5]]);
-  const total = Math.max(incomeMinor, segs.reduce((s, [, v]) => s + v, 0)) || 1;
+  const segSum = segs.reduce((s, [, v]) => s + v, 0);
+  const total = (periodMode === "month" ? Math.max(incomeMinor, segSum) : segSum) || 1;
   $("plan-bar").replaceChildren(
     ...segs.map(([n, v, c]) => h("i", { style: `width:${(v / total) * 100}%;background:${c}`, title: `${n} ${money(v)}` })),
   );
   const leg = [...segs];
-  const leftVal = periodMode === "month" ? p.left_minor : incomeMinor - spendMinor;
-  if (leftVal > 0) leg.push(["Left", leftVal, "transparent"]);
+  if (periodMode === "month" && p.left_minor > 0) leg.push(["Left", p.left_minor, "transparent"]);
   $("plan-legend").replaceChildren(
     ...(leg.length
       ? leg.map(([n, v, c]) =>
           h("li", {}, h("b", { style: c === "transparent" ? "border:2px solid var(--field)" : `background:${c}` }), `${n} ${money(v)}`))
-      : [h("li", { class: "muted", text: "Add an expense or income to see your breakdown" })]),
+      : [h("li", { class: "muted", text: periodMode === "month" ? "Add an expense or income to see your breakdown" : "No spending in this period" })]),
   );
 
   // Compact wallets strip right in the hero
@@ -500,7 +570,7 @@ function renderHero(p, cats, spendMinor, incomeMinor, investPeriod) {
 }
 
 async function renderBills(txns) {
-  const { from, to } = activeRange();
+  const { from, to } = monthRange();
   const today = isoDay(new Date());
   const { bills } = await api(`/api/bills?date=${today}`);
   const due = bills.filter((b) => b.active && b.next_due <= to);
@@ -573,42 +643,32 @@ function renderIncome(incomes) {
   );
 }
 
-const CHIP_COUNT = 8;
-let chip = "";
-
-function pickChip(name) {
-  chip = name;
-  paintChips();
-}
-
-function paintChips() {
-  if (!$("chips")) return;
+function paintCategorySelect() {
+  const sel = $("entry-category");
+  if (!sel) return;
+  const prev = sel.value;
   const names = meta.categories
     .map((c) => c.name)
-    .filter((n) => !["income", "transfer", "investment"].includes(n.toLowerCase()))
-    .slice(0, CHIP_COUNT);
-  if (!chip && names.length) chip = names[0];
-  $("chips").replaceChildren(
-    ...names.map((n) =>
-      h("button", {
-        type: "button",
-        class: n === chip ? "chip on" : "chip",
-        text: n,
-        "aria-pressed": String(n === chip),
-        onclick: () => pickChip(n),
-      })),
-  );
+    .filter((n) => !["income", "transfer", "investment"].includes(n.toLowerCase()));
+  sel.replaceChildren(...names.map((n) => h("option", { value: n, text: n })));
+  if (prev && names.includes(prev)) sel.value = prev;
 }
 
 async function loadOverview() {
   if (activeTab !== "overview") return;
   updatePeriodHeader();
   const { from, to } = activeRange();
-  const [txns, p] = await Promise.all([
+  const mRange = monthRange();
+  const prev = prevRange();
+  const [txns, mTxns, p, prevTxns, budgets] = await Promise.all([
     api(`/api/txns?from=${from}&to=${to}`),
+    periodMode === "month" ? Promise.resolve(null) : api(`/api/txns?from=${mRange.from}&to=${mRange.to}`),
     api(`/api/money/plan?date=${planDate()}`),
+    api(`/api/txns?from=${prev.from}&to=${prev.to}`),
+    api(`/api/money/budgets?month=${currentMonth}`),
     fetchMeta(),
   ]);
+  const monthTxns = mTxns || txns;
   const names = meta.accounts.map((a) => a.name);
   const saved = localStorage.getItem(ACCOUNT_KEY);
   const picked = names.includes(saved) ? saved : names[0] || "";
@@ -621,7 +681,7 @@ async function loadOverview() {
   trTo.replaceChildren(...names.map((n) => h("option", { value: n, text: n })));
   trTo.value = names.find((n) => n !== picked) || names[0] || "";
   $("inc-source").replaceChildren(...meta.sources.map((n) => h("option", { value: n, text: n })));
-  paintChips();
+  paintCategorySelect();
 
   const isInvest = (t) => !t.credit && (t.category || "").toLowerCase() === "investment";
   const isMove = (t) => (t.category || "").toLowerCase() === "transfer";
@@ -633,6 +693,8 @@ async function loadOverview() {
   const spendMinor = sum(spend);
   const incomeMinor = sum(incomes);
   const investPeriod = sum(invest);
+  const prevSpendMinor = sum(prevTxns.filter((t) => !t.credit && !isInvest(t) && !isMove(t)));
+  const deltaText = periodDeltaText(spendMinor, prevSpendMinor, prev.label);
   $("spend-badge").textContent = money(spendMinor);
 
   const byCat = new Map();
@@ -642,11 +704,13 @@ async function loadOverview() {
   }
   const cats = [...byCat].sort((a, b) => b[1] - a[1]);
 
-  renderHero(p, cats, spendMinor, incomeMinor, investPeriod);
-  renderBills(txns);
-  renderIncome(incomes);
+  const monthIncomes = monthTxns.filter((t) => t.credit && !isMove(t));
 
-  const recent = [...spend].reverse().slice(0, 6);
+  renderHero(p, cats, spendMinor, incomeMinor, investPeriod, deltaText);
+  renderBills(monthTxns);
+  renderIncome(monthIncomes);
+
+  const recent = [...spend].reverse().slice(0, 3);
   $("recent-txns").replaceChildren(
     ...(recent.length
       ? recent.map((t) => {
@@ -662,12 +726,21 @@ async function loadOverview() {
       : [h("li", { class: "empty-hint", text: "No expenses yet \u2014 pick a category & type an amount above." })]),
   );
 
+  const budgetMap = new Map(budgets.filter((b) => b.budget_minor > 0).map((b) => [b.category, b.budget_minor]));
   const total = spendMinor || 1;
   $("categories").replaceChildren(
     ...(cats.length
       ? cats.map(([c, v]) => {
-          const el = li(c, money(v));
-          el.append(h("progress", { class: "bar", max: total, value: v, "aria-label": `${c} share of spending` }));
+          const cap = periodMode === "month" ? budgetMap.get(c) : null;
+          const pct = Math.round((v / (cap || total)) * 100);
+          const right = cap ? `${money(v)} / ${money(cap)}` : money(v);
+          const el = li(`${c} \u00b7 ${pct}%`, right, cap && v > cap ? "over-budget" : "");
+          el.append(h("progress", {
+            class: cap && v > cap ? "bar bar-warn" : "bar",
+            max: cap || total,
+            value: v,
+            "aria-label": `${c} share of spending`,
+          }));
           return el;
         })
       : [h("li", { class: "empty-hint", text: "Category breakdown appears here once you log a spend." })]),
@@ -678,7 +751,6 @@ async function mountOverview(body) {
   body.innerHTML = OVERVIEW;
   const now = new Date();
   anchorDate = now;
-  $("month").value = currentMonth;
   for (const id of ["entry-date", "inc-date", "tr-date"]) $(id).value = isoDay(now);
 
   $("view-month").onclick = () => { periodMode = "month"; loadOverview(); };
@@ -690,12 +762,6 @@ async function mountOverview(body) {
   };
   $("prev-period").onclick = () => shiftPeriod(-1);
   $("next-period").onclick = () => shiftPeriod(1);
-  $("month").onchange = () => {
-    currentMonth = $("month").value;
-    const [y, m] = currentMonth.split("-").map(Number);
-    anchorDate = new Date(y, m - 1, 1);
-    loadOverview();
-  };
 
   $("mode-expense").onclick = () => {
     $("mode-expense").setAttribute("aria-pressed", "true");
@@ -732,8 +798,9 @@ async function mountOverview(body) {
       if (!raw) throw new Error("Type an amount");
       let text = raw;
       if (!raw.includes("(")) {
-        if (!chip) throw new Error("Pick a category");
-        text = `${chip}(${raw})`;
+        const cat = $("entry-category").value;
+        if (!cat) throw new Error("Pick a category");
+        text = `${cat}(${raw})`;
       }
       await api("/api/entry", {
         method: "POST",
@@ -860,7 +927,15 @@ async function loadAccounts() {
     }),
   );
   $("cat-pills").replaceChildren(
-    ...meta.categories.map((c) => h("span", { class: "wallet-pill", text: c.name })),
+    ...meta.categories
+      .filter((c) => !["income", "transfer", "investment"].includes(c.name.toLowerCase()))
+      .map((c) => h("button", {
+        type: "button",
+        class: "wallet-pill",
+        text: c.name,
+        title: "Click to rename or delete",
+        onclick: () => categoryDialog(c.name),
+      })),
   );
 }
 

@@ -21,6 +21,8 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/txns/{id}/update", post(update_entry))
         .route("/api/money/categories", get(categories).post(add_category))
+        .route("/api/money/categories/rename", post(rename_category))
+        .route("/api/money/categories/delete", post(delete_category))
         .route("/api/money/aliases", post(add_alias))
         .route("/api/money/aliases/delete", post(delete_alias))
         .route("/api/money/rules", get(rules).post(add_rule))
@@ -132,6 +134,34 @@ async fn add_category(
 ) -> Result<Json<Value>, ApiError> {
     with_store(&st, move |s| {
         s.add_category(&r.name)?;
+        Ok(json!({ "ok": true }))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct RenameCatReq {
+    old: String,
+    new: String,
+}
+
+async fn rename_category(
+    State(st): State<AppState>,
+    Json(r): Json<RenameCatReq>,
+) -> Result<Json<Value>, ApiError> {
+    with_store(&st, move |s| {
+        s.rename_category(&r.old, &r.new)?;
+        Ok(json!({ "ok": true }))
+    })
+    .await
+}
+
+async fn delete_category(
+    State(st): State<AppState>,
+    Json(r): Json<CategoryReq>,
+) -> Result<Json<Value>, ApiError> {
+    with_store(&st, move |s| {
+        s.delete_category(&r.name)?;
         Ok(json!({ "ok": true }))
     })
     .await

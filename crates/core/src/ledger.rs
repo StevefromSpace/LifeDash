@@ -189,6 +189,73 @@ impl Store {
         Ok(())
     }
 
+    pub fn rename_category(&mut self, old: &str, new: &str) -> Result<(), LedgerError> {
+        let old = old.trim();
+        if matches!(
+            old.to_ascii_lowercase().as_str(),
+            "income" | "transfer" | "investment"
+        ) {
+            return bad("built-in categories cannot be renamed");
+        }
+        let new = clean_name(new, "category")?;
+        if new.contains(['(', ')']) {
+            return bad("category can't contain brackets");
+        }
+        if new != old && self.canonical(&new)? != new {
+            return bad("that name is already a category or alias");
+        }
+        let exists: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM money_category WHERE name = ?1)",
+            [old],
+            |r| r.get(0),
+        )?;
+        if !exists {
+            return Err(LedgerError::NotFound);
+        }
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "UPDATE money_category SET name=?2 WHERE name=?1",
+            params![old, new],
+        )?;
+        tx.execute(
+            "UPDATE txn SET category=?2 WHERE category=?1",
+            params![old, new],
+        )?;
+        tx.execute(
+            "UPDATE money_alias SET category=?2 WHERE category=?1",
+            params![old, new],
+        )?;
+        tx.execute(
+            "UPDATE money_rule SET category=?2 WHERE category=?1",
+            params![old, new],
+        )?;
+        tx.execute(
+            "UPDATE money_budget SET category=?2 WHERE category=?1",
+            params![old, new],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn delete_category(&mut self, name: &str) -> Result<(), LedgerError> {
+        let name = name.trim();
+        if matches!(
+            name.to_ascii_lowercase().as_str(),
+            "income" | "transfer" | "investment"
+        ) {
+            return bad("built-in categories cannot be deleted");
+        }
+        let tx = self.conn.transaction()?;
+        let n = tx.execute("DELETE FROM money_category WHERE name=?1", [name])?;
+        if n == 0 {
+            return Err(LedgerError::NotFound);
+        }
+        tx.execute("DELETE FROM money_alias WHERE category=?1", [name])?;
+        tx.execute("DELETE FROM money_budget WHERE category=?1", [name])?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn add_alias(&self, alias: &str, category: &str) -> Result<(), LedgerError> {
         let alias = clean_name(alias, "alias")?;
         let known: Option<String> = self
