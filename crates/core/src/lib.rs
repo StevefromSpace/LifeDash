@@ -12,7 +12,6 @@ pub mod ledger;
 pub mod money;
 pub mod notes;
 pub mod plan;
-pub mod pots;
 pub mod reading;
 pub mod reconcile;
 pub mod rules;

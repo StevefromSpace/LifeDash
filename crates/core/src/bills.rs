@@ -355,6 +355,18 @@ impl Store {
             if due != bill.next_due {
                 return invalid("that due date is not the current one; reload the list");
             }
+            let prefix = format!("bill-{}-%", bill.id);
+            let paid_today = self
+                .conn
+                .query_row(
+                    "SELECT 1 FROM txn WHERE id LIKE ?1 AND date=?2 AND deleted=0",
+                    rusqlite::params![prefix, paid_on.to_string()],
+                    |_| Ok(()),
+                )
+                .is_ok();
+            if paid_today && due > paid_on {
+                return invalid("already marked paid today");
+            }
             self.insert_new(&[Txn {
                 id: txn_id,
                 account: bill.account.clone(),
@@ -631,5 +643,23 @@ mod tests {
         i.end_date = Some(date(2026, 11, 1));
         assert!(s.add_bill(i).is_err());
         assert!(Cycle::parse("days", 0).is_err());
+    }
+
+    #[test]
+    fn rejects_future_repeat_paid_same_day() {
+        let (_d, mut s) = store();
+        let b = s
+            .add_bill(input("Netflix", Cycle::Monthly, date(2026, 12, 15)))
+            .unwrap();
+        let p = s
+            .mark_bill_paid(&b.id, b.next_due, date(2026, 12, 15))
+            .unwrap();
+        assert!(p.recorded);
+        assert_eq!(p.next_due, date(2027, 1, 15));
+        // Clicking Mark paid again on the same day for the next month's due date is rejected.
+        assert!(
+            s.mark_bill_paid(&b.id, p.next_due, date(2026, 12, 15))
+                .is_err()
+        );
     }
 }

@@ -54,7 +54,7 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 - **Waiting on the user:** nothing blocking. (Statement import was removed 2026-12-15, so no more samples are needed for now; SMS auto-logging is the remaining automation idea and needs SMS samples + the Android app.)
 - **Committed on `website-money` (2026-12-15):** statement import removal, Mix redesign, and the 5-tab Money redesign (`Overview | History | Accounts | Bills | Invest`). Reinstall Windows autostart (`scripts\install-windows.ps1`) when ready so the release binary matches.
 - **Owner's rules of engagement learned the hard way:** be quick and show results, don't over-explain; the UI must be one screen per page with little scrolling and "not too much to do"; Money must show **true numbers**; never ask for passwords; the harness blocks Claude from deleting `%APPDATA%\LifeDash`, ask the owner to run it via `!`; the laptop has ~0.7 GB free RAM so run cargo with `-j 1` and never start a second cargo.
-- **Owner timeline:** starts real use **2026-12-30**, real tracking from **2027-01-01**; Codex takes over **2026-12-18**.
+- **Owner timeline:** starts real use **2026-12-30**, real tracking from **2027-01-01**; Antigravity will also help with Development by **2026-12-18**.
 
 ## Next steps
 1. ~~Android workflow green + APK on phone~~ (done 2026-12-13). Debug package id is `com.lifedash.app.debug`; launch: `adb shell am start -n com.lifedash.app.debug/com.lifedash.app.MainActivity`. `adb` is at `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe` (not on PATH).
@@ -65,10 +65,15 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 4b. ~~Website modules~~ done (see Log 2026-12-13 MVP). Known gaps to pick up: see Log "Known gaps".
 5. ~~Autostart~~ done (`scripts/install-windows.ps1`).
 6. ~~Bank parsers~~ built then **removed 2026-12-15** (owner decided to drop statement import). Do not rebuild unless asked.
-6b. **Do next (in order):** (a) run `scripts\install-windows.ps1` so the scheduled task uses the updated release binary; (b) refine Money UI placing/layout per owner feedback + add backend guard in `crates/core/src/bills.rs` so `mark_bill_paid` cannot record duplicate same-day payments; (c) check desktop width + dark mode contrast on `History`, `Accounts`, `Bills`, `Invest`, `Today`, `More` and add Space Grotesk's OFL notice in `app/ui/fonts/`; (d) clean up dormant `pots.rs` / `/api/money/pots*` routes (keep migration `0008`) and unused `app/ui/money-setup.js`; (e) Money polish: "money arrived" split screen, month-end leftover review (keep or sweep to Invest), bill auto-mark; (f) enter real opening balances (`Money → Accounts → Set balance`), merge PR #1 then PR #2 (owner's call); (g) later: Tailscale phone access (`scripts\phone-access.ps1`), AMFI NAV on `invest-nav`, Android backend, sync, SMS logging.
+6b. **Do next (in order):** (a) run `scripts\install-windows.ps1` so the scheduled task uses the updated release binary; (b) refine Money UI placing/layout per owner feedback; (c) check desktop width + dark mode contrast on `History`, `Accounts`, `Bills`, `Invest`, `Today`, `More`; (d) Money polish: "money arrived" split screen, month-end leftover review (keep or sweep to Invest), bill auto-mark; (e) enter real opening balances (`Money → Accounts → Set balance`), merge PR #1 then PR #2 (owner's call); (f) later: Tailscale phone access (`scripts\phone-access.ps1`), AMFI NAV on `invest-nav`, Android backend, sync, SMS logging.
 7. Sync per `docs/sync-design.md` (laptop server is a sync peer). Open points: `reconcile` must be order-independent, and a new migration is needed (`user_hlc`, `extra_json`, `sync_*`).
 
 ## Log
+### 2026-12-16 — Backend bill-payment guard & dead code cleanup
+- **Bill duplicate-payment guard (`crates/core/src/bills.rs`):** `mark_bill_paid` now checks if a non-deleted `bill-{id}-%` transaction already exists on `paid_on`; if `due > paid_on`, it returns an error (`"already marked paid today"`), preventing infinite same-day future-month clicks at the core layer too. Added unit test `rejects_future_repeat_paid_same_day`.
+- **Dead code & license cleanup:** deleted dormant `crates/core/src/pots.rs` (removed `pub mod pots;` from `crates/core/src/lib.rs`, kept `migrations/0008_pots.sql` per additive-migration rule), deleted unused `app/ui/money-setup.js`, and added Space Grotesk's copyright notice to `app/ui/fonts/OFL.txt`.
+- **Checks:** `cargo fmt --all -- --check` and `node --test app/ui/quick.test.mjs app/ui/money-tools.test.mjs` (11/11) pass. (`cargo test` locally stalled compiling `openssl-sys v0.9.118`; CI runs full `fmt`/`clippy`/`test` on push to `website-money`.)
+
 ### 2026-12-15 (evening) — Money page redesigned (5 tabs, Month/Week/Day, Bills & Invest merged, Accounts deduplicated, DB wiped)
 - **Files changed:** `app/ui/money.js`, `app/ui/bills.js`, `app/ui/invest.js`, `app/ui/more.js`, `app/ui/app.js`, `app/ui/style.css`, `docs/HANDOFF.md`, `docs/PLAN.md` (plus `cargo fmt --all` on `crates/core/src/plan.rs` and `crates/server/src/api/plan.rs` from the earlier uncommitted work).
 - **Money tabs & navigation (`app/ui/money.js`, `app/ui/app.js`, `app/ui/more.js`):**
@@ -160,7 +165,7 @@ What changed (owner asked, 2026-12-15: "we are removing statement, give me somet
 - Built the core crate and reconcile, then the Tauri shell, Today UI and sync design doc.
 - Hardened CI and GitHub.
 - Started the encrypted store.
-- Added AGENTS.md + docs/PLAN.md for the Codex handover on 2026-12-18.
+- Added AGENTS.md + docs/PLAN.md for the Antigravity handover on 2026-12-18.
 
 ### 2026-12-12: decision
 - Desktop changed from a Tauri app to a **local website** (axum server on the laptop, opened in the browser), at the owner's request. Android stays Tauri. The laptop server acts as a sync peer. The Tauri desktop shell remains until the server replaces it.
