@@ -214,7 +214,7 @@ dialog::backdrop { background: rgba(29, 22, 49, 0.45); }
 }
 
 /* Money */
-.txn-list li { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: var(--s2); padding: 8px 0; border-bottom: 2px solid var(--line); }
+.txn-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--s1) var(--s2); padding: 8px 0; border-bottom: 2px solid var(--line); }
 .txn-list .amt { text-align: right; font-weight: 700; }
 .txn-list .note { grid-column: 1 / -1; font-size: 0.85rem; color: var(--muted); }
 .txn-list .actions { display: flex; gap: var(--s1); }
@@ -303,14 +303,6 @@ input.narrow { width: 5rem; }
 .money-hero { background: var(--surface); gap: 14px; }
 .hero-top { display: grid; gap: var(--s2); align-items: center; }
 .hero-left { display: grid; gap: 4px; }
-.hero-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.hero-stat { background: var(--bg); border: 1.5px solid var(--line); border-radius: 14px; padding: 10px 12px; display: grid; gap: 2px; min-width: 0; }
-.hero-stat span { font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hero-stat strong { font-size: 1.15rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-@media (min-width: 900px) {
-  .hero-top { grid-template-columns: minmax(220px, 1fr) minmax(0, 1.8fr); }
-  .hero-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-}
 
 .money-cols { display: grid; gap: var(--s2); grid-template-columns: minmax(0, 1fr); align-items: start; }
 .money-col { display: grid; gap: var(--s2); align-content: start; min-width: 0; }
@@ -318,7 +310,7 @@ input.narrow { width: 5rem; }
   .money-cols { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
 }
 
-.card-head { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+.card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 34px; }
 .card-head h2 { margin-right: auto; margin-bottom: 0; }
 .pill-stat { padding: 3px 10px; border-radius: 999px; background: var(--area-soft); color: var(--area-ink); font-size: 0.82rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .empty-hint { font-size: 0.88rem; color: var(--muted); padding: 10px 4px; line-height: 1.45; }
@@ -348,6 +340,7 @@ input.narrow { width: 5rem; }
 /* Dark: same system, lime on near-black */
 @media (prefers-color-scheme: dark) {
   :root {
+    color-scheme: dark;
     --bg: #0e1013; --surface: #171a1f; --ink: #f1f3f5; --muted: #98a2ae; --line: #2a2f37; --field: #3a414b;
     --danger: #ff7a7a; --on-ink: #0e1013;
   }
@@ -363,5 +356,6 @@ input.narrow { width: 5rem; }
   .skip-link { color: var(--on-ink); }
   .quick input { box-shadow: none; }
   .card, .nav, dialog { border-color: var(--line); }
+  .pot-red { border-color: var(--danger); background: #33141f; }
   .nav-link[aria-current="page"] .nav-icon { color: #0e1013; }
 }

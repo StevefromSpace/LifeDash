@@ -602,5 +602,22 @@ mod tests {
         assert_eq!(send(&app, a).await.0, 200);
         let a = post("/api/money/aliases/delete", json!({ "alias": "Chai" }));
         assert_eq!(send(&app, a).await.0, 404);
+
+        let r = post("/api/money/categories", json!({ "name": "Pets" }));
+        assert_eq!(send(&app, r).await.0, 200);
+        let r = post(
+            "/api/money/categories/rename",
+            json!({ "old": "Pets", "new": "Animals" }),
+        );
+        assert_eq!(send(&app, r).await.0, 200);
+        let r = post(
+            "/api/money/categories/rename",
+            json!({ "old": "Income", "new": "Pay" }),
+        );
+        assert_eq!(send(&app, r).await.0, 400);
+        let r = post("/api/money/categories/delete", json!({ "name": "Animals" }));
+        assert_eq!(send(&app, r).await.0, 200);
+        let r = post("/api/money/categories/delete", json!({ "name": "Animals" }));
+        assert_eq!(send(&app, r).await.0, 404);
     }
 }

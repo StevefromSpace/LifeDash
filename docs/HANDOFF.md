@@ -69,6 +69,10 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 7. Sync per `docs/sync-design.md` (laptop server is a sync peer). Open points: `reconcile` must be order-independent, and a new migration is needed (`user_hlc`, `extra_json`, `sync_*`).
 
 ## Log
+### 2026-12-17 (late) — Category rename/delete tests & dark-mode/layout CSS pass
+- **Category tests (`crates/core/src/ledger.rs`, `crates/server/src/api/ledger.rs`):** added `rename_and_delete_category` unit test (verifying txn/alias/budget updates, built-in protection, and `NotFound` errors) plus API tests for `/api/money/categories/rename` and `/api/money/categories/delete` (`200`/`400`/`404`).
+- **Dark-mode & layout polish (`app/ui/style.css`):** added `color-scheme: dark` (fixes native date/month picker icons and scrollbars), dark `.pot-red` background (`#33141f`), `flex-wrap: wrap` on `.card-head`, `minmax(0, 1fr)` on `.txn-list li`, and removed the dead 2-column `.hero-top` / `.hero-stats` grid so Month hero text sits cleanly on one line.
+
 ### 2026-12-17 — Debug APK installed on Samsung Galaxy A16 (`SM-A166P`)
 - Downloaded `lifedash-debug-apk` from GitHub Actions run `49870704160` (`website-money`), replaced the previous debug install on `R9ZY30NJKNT` (`SM-A166P`, different runner debug signature), and launched `com.lifedash.app.debug/com.lifedash.app.MainActivity`. Next for phone: either wire embedded `lifedash-server` into `app/src-tauri` for standalone DB/API, or run `scripts/phone-access.ps1` once Tailscale is installed.
 

@@ -761,6 +761,39 @@ mod tests {
     }
 
     #[test]
+    fn rename_and_delete_category() {
+        let (_d, mut s) = store();
+        s.add_category("Pets").unwrap();
+        s.add_alias("Cat", "Pets").unwrap();
+        s.set_budget("Pets", 50_000).unwrap();
+        s.add_quick_entry(date(2027, 1, 5), "Pets(120)", Some("Cash"), None, None)
+            .unwrap();
+
+        s.rename_category("Pets", "Animals").unwrap();
+        assert_eq!(s.canonical("cat").unwrap(), "Animals");
+        let txns = s
+            .list_txns(date(2027, 1, 1), date(2027, 1, 31), None)
+            .unwrap();
+        assert_eq!(txns[0].category.as_deref(), Some("Animals"));
+        let buds = s.month_budgets("2027-01").unwrap();
+        assert_eq!(buds[0].category, "Animals");
+        assert_eq!(buds[0].spent_minor, 12_000);
+
+        assert!(s.rename_category("Income", "Salary").is_err());
+        assert!(s.delete_category("Income").is_err());
+        assert!(matches!(
+            s.rename_category("Missing", "Other"),
+            Err(LedgerError::NotFound)
+        ));
+
+        s.delete_category("Animals").unwrap();
+        assert!(matches!(
+            s.delete_category("Animals"),
+            Err(LedgerError::NotFound)
+        ));
+    }
+
+    #[test]
     fn balances_and_transfers_are_not_spend() {
         let (_d, mut s) = store();
         s.add_account("Wallet2", "wallet", 10_000, date(2027, 1, 1))
