@@ -1,0 +1,55 @@
+# AGENTS.md: instructions for AI coding agents (Codex, Claude, etc.)
+
+**Read these first, in this order. Do not ask the owner things these files already answer.**
+1. `docs/HANDOFF.md`: the current status, next steps and log. This is the living source of truth.
+2. `docs/PLAN.md`: the approved product plan, research, architecture and timeline. Every decision there is already made.
+3. `docs/sync-design.md`: the sync protocol to implement.
+
+## Owner's standing decisions (already answered; don't re-ask)
+- **Banks:**
+  - SBI, Kerala Gramin Bank and Bank of Baroda for now. Multi-currency comes later (the owner lives and works in India now; may work abroad in the future while investing in India).
+  - Statement and SMS samples are pending from the owner. Kerala Gramin Bank is the priority. Remind them; don't block other work.
+- **Apps:**
+  - **Desktop = local website** (decided 2026-12-12): a Rust `axum` server on the laptop, bound to 127.0.0.1 (plus Tailscale later), serving the same `app/ui` in the browser. Android = Tauri v2 app (needs SMS access). Each device has a local encrypted DB, and devices sync peer-to-peer over Tailscale/LAN. A home server comes later.
+  - No cloud services for user data.
+- **SMS auto-logging:**
+  - SMS creates *provisional* transactions, and statements reconcile them (`crates/core/src/reconcile.rs`).
+  - There must never be duplicates, and SMS rows are never silently deleted.
+- **AI:** fully local, embedded via `mistralrs` behind a cargo feature. **No Ollama, and no data leaves the device.**
+- **Updates:**
+  - Automatic, from GitHub Releases, with no uninstall/reinstall.
+  - Desktop uses signed `tauri-plugin-updater`. Android uses the same keystore with an increasing versionCode.
+- **Calendar:** two-way Google Calendar. Samsung Calendar shows Google calendars.
+
+## Non-negotiable engineering rules (production app)
+- Treat this as a **production** app holding real financial and health data. Nothing may break between updates, and no data may be lost.
+- **Branches + PRs only.** `main` is protected (admins included). CI must pass: the `check`, `supply-chain` (cargo-deny + audit) and `secrets` (gitleaks) jobs.
+- **Migrations:**
+  - Additive-only, never edited after release.
+  - The store backs up before migrating and refuses a DB newer than the app.
+- **Money:** `amount_minor: i64` plus a currency code. Never floats.
+- **Code rules:**
+  - `unsafe_code = "forbid"`.
+  - No `unwrap()` outside tests.
+  - `cargo fmt`, and `cargo clippy -- -D warnings` clean.
+  - Add tests for every money, sync or security path.
+- **Never commit personal data** (statements, SMS, `.db` files, keys). See `.gitignore`.
+- Conventional commits (`feat:`, `fix:`, `docs:`, `ci:`...).
+- **After every piece of work, update `docs/HANDOFF.md`** (status, next steps and a dated log entry) in the same PR.
+
+## Adding a module
+Copy the money module. One module = one file per layer, nothing shared edited except the lists below.
+1. **Core** `crates/core/src/<module>.rs`: types + `impl Store { pub fn ... }` using `self.conn` (`pub(crate)`); `#[cfg(test)]` tests with `tempfile` + `Store::open_keyed`. Add `pub mod <module>;` in `lib.rs`.
+2. **Migration** `crates/core/migrations/NNNN_<module>.sql` (next free number, additive only), appended to `MIGRATIONS` in `store.rs`. Prefix tables with the module name; money as `*_minor INTEGER`.
+3. **API** `crates/server/src/api/<module>.rs` with `pub fn routes() -> Router<AppState>`; add `mod <module>;` and `.merge(<module>::routes())` in `api/mod.rs`. Handlers: `with_store(&st, move |s| Ok(s.method(..)?)).await` (runs in spawn_blocking, returns `Json<T>`; `?` on `StoreError` gives 500; `run_store` returns raw `T`). Return `ApiError::new(StatusCode::X, "msg")` for user errors. Writes are POST and need header `x-lifedash` (the `api()` JS helper adds it). Test with `api::test_util::{test_state, post, send}`.
+4. **UI** `app/ui/<module>.js` exporting `render(viewEl)` (use `api.js` helpers; `textContent` only for data), plus one line in `ROUTES` in `app/ui/app.js`: `{ hash: "#/x", label: "X", area: "x", module: "./x.js", icon: "<svg path d>" }` (add a `[data-area="x"]` colour block in `style.css`).
+5. If the module has anything for the Today screen: `GET /api/<module>/summary?date=` returning `{cards:[{title,value,detail}], due:[{date,title,kind}]}`, and one line in `SOURCES` in `app/ui/today.js`.
+6. Update `docs/HANDOFF.md` (layout, status, dated log). Run fmt, clippy, tests.
+
+## Commands
+```
+cargo fmt --all
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cd app && cargo tauri dev        # desktop app
+```
