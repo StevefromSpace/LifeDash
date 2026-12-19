@@ -569,7 +569,7 @@ function monthLeftBracket(p) {
 }
 
 function renderHero(p, cats, spendMinor, incomeMinor, investPeriod, deltaText) {
-  const savedMonth = p.invested_minor + p.goals_minor;
+  const savedMonth = p.invested_minor + p.goals_minor + Math.max(p.savings_net_minor, 0);
   const suffix = deltaText ? ` \u00b7 ${deltaText}` : "";
   if (periodMode === "day") {
     const isToday = isoDay(anchorDate) === isoDay(new Date());
@@ -592,6 +592,7 @@ function renderHero(p, cats, spendMinor, incomeMinor, investPeriod, deltaText) {
     const parts = [`Income ${money(incomeMinor)}`, `spent ${money(spendMinor)}`];
     if (p.bills_unpaid_minor > 0) parts.push(`bills ${money(p.bills_unpaid_minor)}`);
     if (savedMonth > 0) parts.push(`saved ${money(savedMonth)}`);
+    if (p.savings_net_minor < 0) parts.push(`from savings ${money(-p.savings_net_minor)}`);
     if (deltaText) parts.push(deltaText);
     $("plan-line").textContent = parts.join(" \u00b7 ");
   }

@@ -431,6 +431,41 @@ mod tests {
     }
 
     #[test]
+    fn every_past_schema_version_upgrades_and_keeps_its_data() {
+        // CI guard for "updates never lose data": a db left at ANY earlier version must open
+        // with the newest code, keep its rows, and end at the latest version.
+        for k in 1..MIGRATIONS.len() {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("t.db");
+            let mut conn = Connection::open(&path).unwrap();
+            conn.pragma_update(None, "key", "pw").unwrap();
+            migrate(&mut conn, &path, &MIGRATIONS[..k]).unwrap();
+            conn.execute(
+                "INSERT INTO txn (id, account, date, amount_minor, currency, direction, source, \
+                 status, narration) VALUES ('old','SBI','2027-01-02',500,'INR','debit','manual','confirmed','keep me')",
+                [],
+            )
+            .unwrap();
+            drop(conn);
+            let s = Store::open(&path, "pw").unwrap_or_else(|e| panic!("upgrade from v{k}: {e}"));
+            let n: i64 = s
+                .conn
+                .query_row(
+                    "SELECT count(*) FROM txn WHERE id='old' AND narration='keep me'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(n, 1, "row lost upgrading from v{k}");
+            let v: i64 = s
+                .conn
+                .pragma_query_value(None, "user_version", |r| r.get(0))
+                .unwrap();
+            assert_eq!(v, MIGRATIONS.len() as i64);
+        }
+    }
+
+    #[test]
     fn fresh_db_makes_no_backup() {
         let dir = tempfile::tempdir().unwrap();
         Store::open(&dir.path().join("t.db"), "pw").unwrap();

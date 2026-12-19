@@ -444,16 +444,22 @@ async fn year(State(st): State<AppState>, Query(q): Query<YearQ>) -> Result<Json
     with_store(&st, move |s| {
         let y = s.year_summary(q.year)?;
         // Start/closing come from real account balances (opening balance + activity), not a typed carry-over.
-        let sum_on = |day: String| -> Result<i64, ApiError> {
-            Ok(s.accounts_on(&day)?.iter().map(|a| a.balance_minor).sum())
+        // Only accounts opened by `open_by` count; None (n/a) when there are none.
+        let sum_on = |day: String, open_by: String| -> Result<Option<i64>, ApiError> {
+            let open: Vec<_> = s
+                .accounts_on(&day)?
+                .into_iter()
+                .filter(|a| a.opening_date <= open_by)
+                .collect();
+            Ok((!open.is_empty()).then(|| open.iter().map(|a| a.balance_minor).sum()))
         };
         Ok(json!({
             "year": y.year,
             "carry_minor": y.carry_minor, // legacy, kept so old clients keep parsing
             "months": y.months.iter().map(totals_json).collect::<Vec<_>>(),
             "total": totals_json(&y.total),
-            "start_minor": sum_on(format!("{:04}-12-31", q.year - 1))?,
-            "closing_minor": sum_on(format!("{:04}-12-31", q.year))?,
+            "start_minor": sum_on(format!("{:04}-12-31", q.year - 1), format!("{:04}-01-01", q.year))?,
+            "closing_minor": sum_on(format!("{:04}-12-31", q.year), format!("{:04}-12-31", q.year))?,
         }))
     })
     .await
@@ -626,6 +632,11 @@ mod tests {
             .sum();
         assert_eq!(y["closing_minor"].as_i64().unwrap(), sum);
         assert_eq!(y["start_minor"].as_i64().unwrap(), 100_000);
+        let (_, y2) = send(&app, get("/api/money/year?year=1999")).await;
+        assert!(
+            y2["start_minor"].is_null(),
+            "no account was open yet in 1999 (default opening date is 2000-01-01)"
+        );
 
         let (_, sm) = send(&app, get("/api/money/summary?date=2027-01-15")).await;
         assert_eq!(sm["cards"][0]["title"], "Left this month");

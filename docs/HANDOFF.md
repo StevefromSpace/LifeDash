@@ -227,5 +227,9 @@ What changed (owner asked, 2026-12-15: "we are removing statement, give me somet
 ## 2026-12-19 - Savings card replaces Save-first
 - Removed the Save-first reserve (`saved_pct`/`saved_fixed_minor` plan API + UI). Left this month = income - invested - goals - unpaid bills - spend. Columns stay in `money_plan` (unused, additive policy).
 - Savings = an account with `is_savings=1` (migration 0012). Hero shows a Savings card with Add to savings / Withdraw (plain transfers, never income or spend). Accounts rows polished (badge, balance, Set balance, Mark as savings).
-- Not done: Year start balance "n/a" before first opening date; update/rollback script; migration-upgrade CI test.
+
+- Left now includes savings transfers: `savings_net_minor` (into savings minus out) is subtracted, so Add to savings lowers Left and Withdraw raises it (core `plan.rs`, test `savings_transfers_move_left_both_ways`).
+- Year: start/closing balance only count accounts opened by then; `null` (shown "n/a") when none were (server `api/ledger.rs` year).
+- Updates: `scripts/update-windows.ps1` backs up db+exe to `%APPDATA%\LifeDash\update-backups\<stamp>` (keeps 5), `git pull --ff-only`, builds, swaps, health-checks, auto-restores on failure; `-Rollback` restores the last backup. CI guard: core test `every_past_schema_version_upgrades_and_keeps_its_data`.
+- Not done: phone auto-update (signed release APK + Obtainium or in-app prompt).
 

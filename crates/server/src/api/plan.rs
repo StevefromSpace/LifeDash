@@ -35,7 +35,7 @@ pub(super) fn plan_json(s: &lifedash_core::store::Store, date: Date) -> Result<V
     Ok(json!({
         "month": ym, "income_minor": p.income_minor, "invested_minor": p.invested_minor,
         "goals_minor": p.goals_minor, "bills_unpaid_minor": p.bills_unpaid_minor,
-        "spend_minor": p.spend_minor, "left_minor": p.left_minor,
+        "spend_minor": p.spend_minor, "savings_net_minor": p.savings_net_minor, "left_minor": p.left_minor,
         "per_day_minor": p.per_day_minor, "days_left": p.days_left,
         "goals": goals_json(s, &ym)?,
     }))

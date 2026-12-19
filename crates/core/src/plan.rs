@@ -1,7 +1,8 @@
 //! Month plan: "Left this month" derived from the ledger, bills and goals (migration 0009).
 //! Nothing is stored per month, so the plan applies itself to every income and cannot drift.
 //!
-//! Left = income − max(saved-first reserve, invested) − goal set-asides − unpaid bills − spent.
+//! Left = income − invested − goal set-asides − unpaid bills − spent − net moved into savings
+//! (a withdrawal from a savings account makes the net negative, so it raises Left).
 //! Marking a bill paid moves its amount from "unpaid bills" to "spent", so Left does not move.
 //! shortcut: a bill already paid in the bank but not marked paid is counted twice until marked,
 //! and EveryDays bills reserve one instalment per month; upgrade when statements auto-mark bills.
@@ -40,6 +41,8 @@ pub struct PlanMonth {
     pub goals_minor: i64,
     pub bills_unpaid_minor: i64,
     pub spend_minor: i64,
+    /// Transfers into savings accounts minus transfers out, this month (negative = net withdrawal).
+    pub savings_net_minor: i64,
     pub left_minor: i64,
     pub per_day_minor: i64,
     pub days_left: i64,
@@ -127,6 +130,22 @@ impl Store {
         Ok(out)
     }
 
+    fn savings_net(&self, year: i32, month: usize) -> Result<i64, LedgerError> {
+        let from =
+            Date::new(year as i16, month as i8, 1).map_err(|e| LedgerError::Bad(e.to_string()))?;
+        let accounts = self.accounts()?;
+        let is_sav = |n: &str| accounts.iter().any(|a| a.is_savings && a.name == n);
+        Ok(self
+            .list_transfers(from, from.last_of_month())?
+            .iter()
+            .map(|t| match (is_sav(&t.from), is_sav(&t.to)) {
+                (false, true) => t.amount_minor,
+                (true, false) => -t.amount_minor,
+                _ => 0,
+            })
+            .sum())
+    }
+
     /// The month's plan. `today` only sets the per-day figure (pass the month's last day for a
     /// past month, so days_left is 1).
     pub fn plan_month(
@@ -152,9 +171,13 @@ impl Store {
             .filter(|b| b.active && b.next_due <= end)
             .map(|b| b.amount_minor)
             .sum();
-        // Savings are a real account now (transfers), so nothing is reserved here.
-        let left_minor =
-            t.income_minor - t.invested_minor - goals_minor - bills_unpaid_minor - t.spend_minor;
+        let savings_net_minor = self.savings_net(year, month)?;
+        let left_minor = t.income_minor
+            - t.invested_minor
+            - goals_minor
+            - bills_unpaid_minor
+            - t.spend_minor
+            - savings_net_minor;
         let days_left = i64::from((end.day() - today.day()).max(0)) + 1;
         Ok(PlanMonth {
             income_minor: t.income_minor,
@@ -162,6 +185,7 @@ impl Store {
             goals_minor,
             bills_unpaid_minor,
             spend_minor: t.spend_minor,
+            savings_net_minor,
             left_minor,
             per_day_minor: left_minor.max(0) / days_left,
             days_left,
@@ -214,6 +238,25 @@ mod tests {
         // 10,000 income − 2,000 goal − 1,000 spent = 7,000 rupees.
         assert_eq!((p.goals_minor, p.left_minor), (200_000, 700_000));
         assert_eq!((p.days_left, p.per_day_minor), (17, 700_000 / 17));
+    }
+
+    #[test]
+    fn savings_transfers_move_left_both_ways() {
+        let (_d, mut s) = store();
+        s.upsert_many(&[txn("pay", Direction::Credit, 1_000_000, None)])
+            .unwrap();
+        s.add_account("Savings", "bank", 0, date(2026, 12, 1))
+            .unwrap();
+        s.set_account_savings("Savings", true).unwrap();
+        let acc = s.accounts().unwrap()[0].name.clone();
+        let d = date(2026, 12, 10);
+        s.add_transfer(d, &acc, "Savings", 300_000, "").unwrap();
+        let p = s.plan_month(2026, 12, d).unwrap();
+        assert_eq!((p.savings_net_minor, p.left_minor), (300_000, 700_000));
+        s.add_transfer(d, "Savings", &acc, 500_000, "purchase")
+            .unwrap();
+        let p = s.plan_month(2026, 12, d).unwrap();
+        assert_eq!((p.savings_net_minor, p.left_minor), (-200_000, 1_200_000));
     }
 
     #[test]

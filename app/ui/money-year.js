@@ -41,7 +41,7 @@ export async function renderYear(host, year = Number(isoDay(new Date()).slice(0,
     csv,
     err,
     h("p", { class: "muted", text: `Own earnings (side income): ${money(y.total.own_minor)}. Saved = income \u2212 spent \u2212 invested; transfers and investments never count as spend.` }),
-    h("p", { class: "big-number", text: money(y.closing_minor) }),
-    h("p", { class: "muted", text: `All accounts at the end of ${year}. Started the year at ${money(y.start_minor)}; the starting point is each account's opening balance (Money \u203a Accounts).` }),
+    h("p", { class: "big-number", text: y.closing_minor == null ? "n/a" : money(y.closing_minor) }),
+    h("p", { class: "muted", text: `All accounts at the end of ${year}. Started the year at ${y.start_minor == null ? "n/a (no account open yet)" : money(y.start_minor)}; the starting point is each account's opening balance (Money \u203a Accounts).` }),
   );
 }
