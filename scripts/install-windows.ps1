@@ -6,7 +6,7 @@ $repo = Split-Path -Parent $PSScriptRoot
 $dest = Join-Path $env:LOCALAPPDATA "LifeDash"
 $exe = Join-Path $dest "lifedash-server.exe"
 
-# OpenSSL (SQLCipher) needs Strawberry Perl, not Git's perl.
+# (No OpenSSL or Perl needed any more: the database is plain SQLite.)
 if (Test-Path "C:\Strawberry\perl\bin") { $env:PATH = "C:\Strawberry\perl\bin;" + $env:PATH }
 cargo build --release --locked -p lifedash-server --manifest-path (Join-Path $repo "Cargo.toml")
 if ($LASTEXITCODE -ne 0) { throw "build failed" }

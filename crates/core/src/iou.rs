@@ -232,7 +232,7 @@ mod tests {
     #[test]
     fn balances_repayment_and_forgiveness() {
         let dir = tempfile::tempdir().unwrap();
-        let s = Store::open_keyed(&dir.path().join("t.db")).unwrap();
+        let s = Store::open(&dir.path().join("t.db")).unwrap();
         let d = date(2026, 12, 13);
         let papa = s.add_person("Papa").unwrap();
         assert_eq!(s.add_person("  papa ").unwrap().id, papa.id);

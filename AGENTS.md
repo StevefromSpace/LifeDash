@@ -10,7 +10,7 @@
   - SBI, Kerala Gramin Bank and Bank of Baroda for now. Multi-currency comes later (the owner lives and works in India now; may work abroad in the future while investing in India).
   - Statement and SMS samples are pending from the owner. Kerala Gramin Bank is the priority. Remind them; don't block other work.
 - **Apps:**
-  - **Desktop = local website** (decided 2026-12-12): a Rust `axum` server on the laptop, bound to 127.0.0.1 (plus Tailscale later), serving the same `app/ui` in the browser. Android = Tauri v2 app (needs SMS access). Each device has a local encrypted DB, and devices sync peer-to-peer over Tailscale/LAN. A home server comes later.
+  - **Desktop = local website** (decided 2026-12-12): a Rust `axum` server on the laptop, bound to 127.0.0.1 (plus Tailscale later), serving the same `app/ui` in the browser. Android = Tauri v2 app (needs SMS access). Each device has a local plain SQLite DB (no encryption, by owner decision 2026-12-20), and devices sync peer-to-peer over Tailscale/LAN. A home server comes later.
   - No cloud services for user data.
 - **SMS auto-logging:**
   - SMS creates *provisional* transactions, and statements reconcile them (`crates/core/src/reconcile.rs`).
@@ -39,7 +39,7 @@
 
 ## Adding a module
 Copy the money module. One module = one file per layer, nothing shared edited except the lists below.
-1. **Core** `crates/core/src/<module>.rs`: types + `impl Store { pub fn ... }` using `self.conn` (`pub(crate)`); `#[cfg(test)]` tests with `tempfile` + `Store::open_keyed`. Add `pub mod <module>;` in `lib.rs`.
+1. **Core** `crates/core/src/<module>.rs`: types + `impl Store { pub fn ... }` using `self.conn` (`pub(crate)`); `#[cfg(test)]` tests with `tempfile` + `Store::open`. Add `pub mod <module>;` in `lib.rs`.
 2. **Migration** `crates/core/migrations/NNNN_<module>.sql` (next free number, additive only), appended to `MIGRATIONS` in `store.rs`. Prefix tables with the module name; money as `*_minor INTEGER`.
 3. **API** `crates/server/src/api/<module>.rs` with `pub fn routes() -> Router<AppState>`; add `mod <module>;` and `.merge(<module>::routes())` in `api/mod.rs`. Handlers: `with_store(&st, move |s| Ok(s.method(..)?)).await` (runs in spawn_blocking, returns `Json<T>`; `?` on `StoreError` gives 500; `run_store` returns raw `T`). Return `ApiError::new(StatusCode::X, "msg")` for user errors. Writes are POST and need header `x-lifedash` (the `api()` JS helper adds it). Test with `api::test_util::{test_state, post, send}`.
 4. **UI** `app/ui/<module>.js` exporting `render(viewEl)` (use `api.js` helpers; `textContent` only for data), plus one line in `ROUTES` in `app/ui/app.js`: `{ hash: "#/x", label: "X", area: "x", module: "./x.js", icon: "<svg path d>" }` (add a `[data-area="x"]` colour block in `style.css`).

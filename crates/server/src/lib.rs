@@ -42,7 +42,7 @@ pub fn ui_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../app/ui")))
 }
 
-/// Encrypted DB: `LIFEDASH_DB` env var, else `%APPDATA%/LifeDash/lifedash.db` (key in `<db>.key`).
+/// DB file: `LIFEDASH_DB` env var, else `%APPDATA%/LifeDash/lifedash.db`.
 fn db_path() -> PathBuf {
     std::env::var_os("LIFEDASH_DB")
         .map(PathBuf::from)
@@ -62,11 +62,11 @@ pub fn data_dir() -> PathBuf {
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
 }
 
-/// Copy of the database (plus its key) taken right before an update replaces the program, so a bad
+/// Copy of the database taken right before an update replaces the program, so a bad
 /// update can always be undone by hand. Called by the app's updater; an error means "do not update".
 pub fn backup_before_update(version: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let db = db_path();
-    pre_update_backup(&Store::open_keyed(&db)?, &db, version)
+    pre_update_backup(&Store::open(&db)?, &db, version)
 }
 
 fn pre_update_backup(
@@ -84,10 +84,6 @@ fn pre_update_backup(
     if !dest.exists() {
         store.backup_into(&dest)?;
     }
-    std::fs::copy(
-        lifedash_core::keyfile::key_path(db),
-        dir.join("lifedash.db.key"),
-    )?;
     Ok(dest)
 }
 
@@ -149,7 +145,7 @@ fn app(ui: PathBuf, state: api::AppState, extra_host: Option<String>) -> Router 
 /// Days of daily backups kept in `<db dir>/backups`.
 const KEEP_BACKUPS: usize = 14;
 
-/// Makes today's backup if missing, copies the key beside it (so the folder alone can restore),
+/// Makes today's backup if missing
 /// and deletes the oldest backups beyond [`KEEP_BACKUPS`].
 fn daily_backup(store: &Store, db: &Path, today: &str) -> Result<(), Box<dyn std::error::Error>> {
     let dir = db.with_file_name("backups");
@@ -157,10 +153,6 @@ fn daily_backup(store: &Store, db: &Path, today: &str) -> Result<(), Box<dyn std
     let dest = dir.join(format!("lifedash-{today}.db"));
     if !dest.exists() {
         store.backup_into(&dest)?;
-        std::fs::copy(
-            lifedash_core::keyfile::key_path(db),
-            dir.join("lifedash.db.key"),
-        )?;
     }
     let mut old: Vec<PathBuf> = std::fs::read_dir(&dir)?
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -180,7 +172,7 @@ fn daily_backup(store: &Store, db: &Path, today: &str) -> Result<(), Box<dyn std
 fn spawn_backups(db: PathBuf) {
     std::thread::spawn(move || {
         loop {
-            let res = Store::open_keyed(&db).map_err(Into::into).and_then(|s| {
+            let res = Store::open(&db).map_err(Into::into).and_then(|s| {
                 daily_backup(&s, &db, &jiff::ZonedDateTime::now().date().to_string())
             });
             if let Err(e) = res {
@@ -212,8 +204,8 @@ impl Prepared {
 pub fn prepare(ui: PathBuf) -> Result<Prepared, Box<dyn std::error::Error>> {
     let listener = std::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port())))?;
     let db = db_path();
-    // Opens (or on first run creates) the DB with the key from `<db>.key`.
-    let store = Store::open_keyed(&db)?;
+    // Opens (or on first run creates) the DB.
+    let store = Store::open(&db)?;
     // Rows imported before payee rules existed get sorted once; never overwrites a choice.
     store.auto_categorise()?;
     spawn_backups(db.clone());
@@ -239,7 +231,7 @@ mod tests {
 
     fn test_app() -> (tempfile::TempDir, Router) {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open_keyed(&dir.path().join("t.db")).unwrap();
+        let store = Store::open(&dir.path().join("t.db")).unwrap();
         let app = app(
             ui_dir(),
             api::AppState::new(store),
@@ -252,7 +244,7 @@ mod tests {
     fn daily_backup_once_per_day_and_prunes() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("lifedash.db");
-        let store = Store::open_keyed(&db).unwrap();
+        let store = Store::open(&db).unwrap();
         for d in 1..=KEEP_BACKUPS + 2 {
             daily_backup(&store, &db, &format!("2027-01-{d:02}")).unwrap();
         }
@@ -262,23 +254,16 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
-        assert_eq!(names.len(), KEEP_BACKUPS + 1, "{names:?}"); // + the key file
+        assert_eq!(names.len(), KEEP_BACKUPS, "{names:?}");
         assert!(!names.contains(&"lifedash-2027-01-01.db".to_string()));
-        // The copy opens with the copied key.
-        let copy = backups.join("lifedash-2027-01-16.db");
-        std::fs::rename(
-            backups.join("lifedash.db.key"),
-            lifedash_core::keyfile::key_path(&copy),
-        )
-        .unwrap();
-        Store::open_keyed(&copy).unwrap();
+        Store::open(&backups.join("lifedash-2027-01-16.db")).unwrap();
     }
 
     #[test]
-    fn pre_update_backup_opens_with_the_copied_key_and_is_repeatable() {
+    fn pre_update_backup_opens_and_is_repeatable() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("lifedash.db");
-        let store = Store::open_keyed(&db).unwrap();
+        let store = Store::open(&db).unwrap();
         let first = pre_update_backup(&store, &db, "1.2.3").unwrap();
         assert_eq!(first, pre_update_backup(&store, &db, "1.2.3").unwrap()); // retry is not an error
         assert!(first.ends_with("pre-update-1.2.3.db"));
@@ -288,14 +273,7 @@ mod tests {
             first.parent(),
             "version cannot escape the folder"
         );
-        let copy = dir.path().join("restored.db");
-        std::fs::copy(&first, &copy).unwrap();
-        std::fs::copy(
-            dir.path().join("backups").join("lifedash.db.key"),
-            lifedash_core::keyfile::key_path(&copy),
-        )
-        .unwrap();
-        Store::open_keyed(&copy).unwrap();
+        Store::open(&first).unwrap();
     }
 
     fn get(uri: &str, host: &str) -> Request<Body> {

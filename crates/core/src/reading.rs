@@ -142,7 +142,7 @@ mod tests {
     #[test]
     fn progress_rating_and_count() {
         let dir = tempfile::tempdir().unwrap();
-        let s = Store::open_keyed(&dir.path().join("t.db")).unwrap();
+        let s = Store::open(&dir.path().join("t.db")).unwrap();
         s.add_reading(&item("a", "reading", 200, 500, Some(4)))
             .unwrap();
         s.add_reading(&item("b", "want", 0, 0, None)).unwrap();

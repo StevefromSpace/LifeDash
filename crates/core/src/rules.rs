@@ -147,7 +147,7 @@ mod tests {
     #[test]
     fn transfers_rules_and_manual_choices() {
         let dir = tempfile::tempdir().unwrap();
-        let mut s = Store::open(&dir.path().join("t.db"), "pw").unwrap();
+        let mut s = Store::open(&dir.path().join("t.db")).unwrap();
         s.upsert_many(&[
             tx("d1", "SBI", 2, 900_000, Direction::Debit, "UPI/JOHAN/KLGB"),
             tx(

@@ -94,7 +94,7 @@ mod tests {
     #[test]
     fn search_matches_title_body_tags_literally_and_pins_first() {
         let dir = tempfile::tempdir().unwrap();
-        let s = Store::open_keyed(&dir.path().join("t.db")).unwrap();
+        let s = Store::open(&dir.path().join("t.db")).unwrap();
         s.add_note(&note("1", "Exam plan", "revise osmosis", "study", false))
             .unwrap();
         s.add_note(&note("2", "Gym", "100% effort_day", "fitness,health", true))

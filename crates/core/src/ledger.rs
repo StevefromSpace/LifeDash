@@ -690,7 +690,7 @@ mod tests {
 
     fn store() -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();
-        let s = Store::open(&dir.path().join("t.db"), "pw").unwrap();
+        let s = Store::open(&dir.path().join("t.db")).unwrap();
         (dir, s)
     }
 

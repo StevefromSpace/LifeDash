@@ -1,4 +1,4 @@
-﻿# LifeDash: handoff
+# LifeDash: handoff
 
 > This is the living status file. **Update it at the end of every piece of work** (newest entry at the top of the log).
 > Anyone, human or AI, should be able to read only this file and continue the work.
@@ -9,7 +9,7 @@
 - **Antigravity:** default worker for `app/ui` polish and docs.
 
 ## What LifeDash is
-LifeDash is a local-first personal life dashboard. It covers money, investments, gym, health, goals, calendar, bills, tasks and notes. It runs as a Windows desktop app and an Android app, built with Tauri v2 and a shared Rust core. Data is stored encrypted on each device and synced directly between devices (over Tailscale or LAN). There is no cloud, and the AI runs locally.
+LifeDash is a local-first personal life dashboard. It covers money, investments, gym, health, goals, calendar, bills, tasks and notes. It runs as a Windows desktop app and an Android app, built with Tauri v2 and a shared Rust core. Data is stored as plain SQLite on each device and synced directly between devices (over Tailscale or LAN). There is no cloud, and the AI runs locally.
 
 ## Owner context
 - Owner is a **student** in India. Life will change (job, moving abroad, income types), so modules must stay easy to add, hide or reshape. Prefer small, removable features; keep schema additive so old data survives each change.
@@ -28,8 +28,7 @@ LifeDash is a local-first personal life dashboard. It covers money, investments,
 | `crates/core/` | Shared domain logic (`lifedash-core`) |
 | `crates/core/src/money.rs` | `Txn`, `StatementLine`, Direction/Source/Status |
 | `crates/core/src/reconcile.rs` | Matches SMS transactions against statements (RRN first, then amount ±2 days) |
-| `crates/core/src/store.rs` | Encrypted SQLite (SQLCipher) store, additive migrations, backup before migrate, refuses newer DBs |
-| `crates/core/src/keyfile.rs` | No password: random 256-bit key in `<db>.key`; `Store::open_keyed(db)`; refuses DB without key file |
+| `crates/core/src/store.rs` | Plain SQLite store, additive migrations, backup before migrate, refuses newer DBs |
 | `crates/server/` | **Desktop = local website**: axum on 127.0.0.1:3000 serving `app/ui` (CSP, nosniff, frame-deny) |
 | `crates/core/migrations/` | `NNNN_name.sql`, additive only |
 | `app/src-tauri/` | Tauri v2 **Android** app (`com.lifedash.app`); desktop entry removed. `gen/android` = Android Studio project |
@@ -50,7 +49,7 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 - **Branch:** `website-money` (PR #2, stacked on PR #1 `phase-0-core`). **Website MVP done 2026-12-13**: Today, Money, Bills/IOUs, Invest, Gym (with weight), Goals, Tasks/Notes/Reading, daily backups, Windows autostart. 62 core + 15 server tests (2026-12-14).
 - **Install/update on Windows:** `powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1` (release build to `%LOCALAPPDATA%\LifeDash\lifedash-server.exe`, scheduled task `LifeDash` at logon, hidden via `conhost --headless`). Re-run after `git pull`. UI is served from the repo's `app/ui` (path baked at build), so the repo must stay in place.
 - **Data:** `%APPDATA%\LifeDash\lifedash.db` + `lifedash.db.key`. Daily backup (hourly check) to `%APPDATA%\LifeDash\backups\lifedash-YYYY-MM-DD.db` + a key copy; keeps 14. Restore = copy a backup + key back as `lifedash.db`/`lifedash.db.key` with the server stopped.
-- **Windows (website) build needs Strawberry Perl** on PATH (vendored OpenSSL for SQLCipher); installed system-wide via winget. Git Bash's perl fails with `Can't locate Locale/Maketext/Simple.pm`.
+- Windows build no longer needs Strawberry Perl (SQLCipher/OpenSSL removed 2026-12-20).
 - **Android APK is built on GitHub, not locally** (decided 2026-12-12). Cross-compiling OpenSSL for Android on Windows needs a Unix perl + `make` (Strawberry is rejected: "Please use a perl matching the building platform"). Workflow `.github/workflows/android.yml` builds a debug arm64 APK on ubuntu and uploads artifact `lifedash-debug-apk`. Install: `gh run download -n lifedash-debug-apk` then `adb install -r <apk>`. Phone: Samsung Galaxy A16 (SM-A166P), USB debugging on. If local Android builds are ever needed: install MSYS2 (perl + make).
 - **Owner priority (2026-12-13): Money first.** Finish Money before touching other modules. Owner starts using the app **2026-12-30** to be ready for real use from **2027-01-01**.
 - **Parked:** AMFI mutual-fund NAV auto-valuation is on branch `invest-nav` (pushed, no PR, gate never ran because the laptop ran out of memory). Resume after Money: run fmt/clippy/test one cargo at a time, try a real refresh, open a PR. Then FD auto-value + CAS PDF import.
@@ -70,7 +69,7 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 3. **Phone & Android (`com.lifedash.app.debug`):**
    - Android has no backend yet (`app/ui` calls `/api/*`). Next for phone: either wire embedded `lifedash-server` into `app/src-tauri`, or run `scripts\phone-access.ps1` once Tailscale is installed on laptop and phone.
    - `adb` is at `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`; launch: `adb shell am start -n com.lifedash.app.debug/com.lifedash.app.MainActivity`. PIN lock on Android still to do.
-   - Security facts: website login removed 2026-12-13; DB key is a random 256-bit key in `<db>.key` (back up both together); Host must be `127.0.0.1`/`localhost` (421), writes need header `x-lifedash` (403).
+   - Security facts: website login removed 2026-12-13; DB is plain SQLite since 2026-12-20; Host must be `127.0.0.1`/`localhost` (421), writes need header `x-lifedash` (403).
 4. **Later (v0.1+):**
    - Resume AMFI NAV auto-valuation on `invest-nav` (fmt/clippy/test one cargo at a time, then FD auto-value + CAS PDF import).
    - Sync per `docs/sync-design.md` (laptop server is a sync peer; `reconcile` must be order-independent; new migration needed for `user_hlc`, `extra_json`, `sync_*`).
@@ -176,7 +175,7 @@ What changed (owner asked, 2026-12-15: "we are removing statement, give me somet
 - Built by 5 parallel module agents on worktree branches, merged into `website-money`. Migrations in order: 0001 txn, 0002 money (categories+aliases, accounts/wallets, transfers, income sources, budgets, year carry-over), 0003 bills (bill_item, iou_person, iou_entry), 0004 invest (holding, contrib, value, plan), 0005 gym+health, 0006 goals/tasks/notes/reading.
 - Every module exposes `GET /api/<m>/summary?date=` → `{cards:[{title,value,detail}], due:[{date,title,kind}]}`; `app/ui/today.js` (default route) shows all cards, a merged "Coming up" list and a month calendar of due items (click a day to filter).
 - Cross-module rows in `txn`: bill mark-paid → id `bill-{id}-{due}` (idempotent); investment contribution → `invest:<id>` (category Investment, not counted as spend). Transfers between wallets never count as spend/income. IOUs never create txns.
-- `Store::backup_into` (VACUUM INTO, stays encrypted); server `daily_backup` + `spawn_backups` thread (own connection).
+- `Store::backup_into` (VACUUM INTO); server `daily_backup` + `spawn_backups` thread (own connection).
 - Verified in a browser on a scratch DB: all 8 pages render with no errors; quick add `Food(198) + Travel(80)` → Today shows ₹278 spent; a ₹199 bill shows on Today, in Coming up and on the calendar.
 - **Known gaps:** opening balances default 0 (owner must enter real ones in Money → setup); no NAV/XIRR (manual values only); task monthly repeat drifts after month-end clamp (Jan 31→Feb 28→28); completing a repeating task can't be undone cleanly; note edit uses `prompt()`; no goal edit; no IOU entry edit/delete UI; no Health Connect import; Google Calendar sync and the Android app come after MVP.
 - **2026-12-13 health trimmed to weight only** (owner: "too much"). Sleep/water/steps/mood/targets removed from core, API and UI; old `health_log` columns and `health_target` table are left in the DB unused (additive-migration rule). Weigh-in reminder on Today when the last weight is over 7 days old.

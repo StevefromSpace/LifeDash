@@ -125,7 +125,7 @@ pub(crate) mod test_util {
 
     pub fn test_state() -> (tempfile::TempDir, AppState) {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open_keyed(&dir.path().join("t.db")).unwrap();
+        let store = Store::open(&dir.path().join("t.db")).unwrap();
         (dir, AppState::new(store))
     }
 

@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   apk:
-    # Linux: vendored OpenSSL (SQLCipher) cross-compiles cleanly here, unlike on Windows.
+    # Linux runner builds the Android APK.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

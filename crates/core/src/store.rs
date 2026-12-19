@@ -1,4 +1,4 @@
-//! Encrypted (SQLCipher) on-disk store for transactions.
+//! On-disk SQLite store for transactions. Plain file: no key, so any backup or copy just opens.
 
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -47,18 +47,8 @@ static MIGRATIONS: &[&str] = &[
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
-    #[error("wrong key (or not a LifeDash database)")]
-    WrongKey,
-    #[error(
-        "database {} exists but its key file {} is missing; restore the key file (never delete it). Refusing to create a new database over existing data",
-        .db.display(), .key.display()
-    )]
-    KeyMissing {
-        db: std::path::PathBuf,
-        key: std::path::PathBuf,
-    },
-    #[error("key problem: {0}")]
-    Key(String),
+    #[error("not a LifeDash database")]
+    NotADatabase,
     #[error("file error: {0}")]
     Io(#[from] std::io::Error),
     #[error("database schema v{found} is newer than this app supports (v{supported})")]
@@ -76,14 +66,12 @@ pub struct Store {
 }
 
 impl Store {
-    pub fn open(path: &Path, key: &str) -> Result<Store, StoreError> {
+    pub fn open(path: &Path) -> Result<Store, StoreError> {
         let mut conn = Connection::open(path)?;
-        // pragma_update quotes the value; the key never reaches SQL as raw text.
-        conn.pragma_update(None, "key", key)?;
         conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
             r.get::<_, i64>(0)
         })
-        .map_err(|_| StoreError::WrongKey)?;
+        .map_err(|_| StoreError::NotADatabase)?;
         conn.pragma_update(None, "foreign_keys", true)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         migrate(&mut conn, path, MIGRATIONS)?;
@@ -244,7 +232,7 @@ fn parse_status(s: &str) -> Result<Status, StoreError> {
 }
 
 impl Store {
-    /// Consistent copy of the whole DB at `dest`, encrypted with the same key. `dest` must not exist.
+    /// Consistent copy of the whole DB at `dest`, `dest` must not exist.
     pub fn backup_into(&self, dest: &Path) -> Result<(), StoreError> {
         self.conn
             .execute("VACUUM INTO ?1", [dest.to_string_lossy()])?;
@@ -265,7 +253,6 @@ fn migrate(conn: &mut Connection, path: &Path, migrations: &[&str]) -> Result<()
         return Ok(());
     }
     if current > 0 {
-        // VACUUM INTO keeps the copy encrypted with the same key.
         let ts = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
         let backup = format!("{}.bak-v{current}-{ts}", path.display());
         conn.execute("VACUUM INTO ?1", [backup])?;
@@ -306,8 +293,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("t.db");
         let t = txn("a");
-        Store::open(&path, "pw").unwrap().insert_txn(&t).unwrap();
-        let s = Store::open(&path, "pw").unwrap();
+        Store::open(&path).unwrap().insert_txn(&t).unwrap();
+        let s = Store::open(&path).unwrap();
         assert_eq!(s.list_txns("SBI-1234").unwrap(), vec![t]);
         assert!(s.list_txns("other").unwrap().is_empty());
     }
@@ -315,7 +302,7 @@ mod tests {
     #[test]
     fn upsert_inserts_then_updates() {
         let dir = tempfile::tempdir().unwrap();
-        let mut s = Store::open(&dir.path().join("t.db"), "pw").unwrap();
+        let mut s = Store::open(&dir.path().join("t.db")).unwrap();
         let mut t = txn("a");
         s.upsert_many(&[t.clone(), txn("b")]).unwrap();
         t.status = Status::Confirmed;
@@ -328,7 +315,7 @@ mod tests {
     #[test]
     fn insert_new_is_idempotent_and_keeps_edits() {
         let dir = tempfile::tempdir().unwrap();
-        let mut s = Store::open(&dir.path().join("t.db"), "pw").unwrap();
+        let mut s = Store::open(&dir.path().join("t.db")).unwrap();
         assert_eq!(s.insert_new(&[txn("a"), txn("b")]).unwrap(), 2);
         let mut edited = txn("a");
         edited.category = Some("Food".into());
@@ -340,7 +327,7 @@ mod tests {
     #[test]
     fn delete_hides_row_once() {
         let dir = tempfile::tempdir().unwrap();
-        let s = Store::open(&dir.path().join("t.db"), "pw").unwrap();
+        let s = Store::open(&dir.path().join("t.db")).unwrap();
         s.insert_txn(&txn("a")).unwrap();
         assert!(s.delete_txn("a").unwrap());
         assert!(!s.delete_txn("a").unwrap());
@@ -350,7 +337,7 @@ mod tests {
     #[test]
     fn list_between_is_inclusive_across_accounts() {
         let dir = tempfile::tempdir().unwrap();
-        let s = Store::open(&dir.path().join("t.db"), "pw").unwrap();
+        let s = Store::open(&dir.path().join("t.db")).unwrap();
         let mut other = txn("b");
         other.account = "BOB".into();
         other.date = jiff::civil::date(2026, 11, 30);
@@ -372,46 +359,11 @@ mod tests {
     }
 
     #[test]
-    fn wrong_key_is_rejected() {
+    fn pending_migration_on_existing_data_makes_backup() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("t.db");
-        Store::open(&path, "right").unwrap();
-        assert!(matches!(
-            Store::open(&path, "wrong"),
-            Err(StoreError::WrongKey)
-        ));
-    }
-
-    #[test]
-    fn key_with_quote_is_safe() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("t.db");
-        Store::open(&path, "a'; DROP TABLE txn; --").unwrap();
-        Store::open(&path, "a'; DROP TABLE txn; --").unwrap();
-    }
-
-    #[test]
-    fn file_is_not_plaintext() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("t.db");
-        Store::open(&path, "pw")
-            .unwrap()
-            .insert_txn(&txn("a"))
-            .unwrap();
-        let bytes = std::fs::read(&path).unwrap();
-        assert!(!bytes.windows(15).any(|w| w == b"SQLite format 3"));
-    }
-
-    #[test]
-    fn pending_migration_on_existing_data_makes_encrypted_backup() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("t.db");
-        Store::open(&path, "pw")
-            .unwrap()
-            .insert_txn(&txn("a"))
-            .unwrap();
+        Store::open(&path).unwrap().insert_txn(&txn("a")).unwrap();
         let mut conn = Connection::open(&path).unwrap();
-        conn.pragma_update(None, "key", "pw").unwrap();
         let mut next = MIGRATIONS.to_vec();
         next.push("CREATE TABLE extra (x INTEGER);");
         migrate(&mut conn, &path, &next).unwrap();
@@ -422,8 +374,7 @@ mod tests {
             .filter(|p| p.to_string_lossy().contains(&from))
             .collect();
         assert_eq!(baks.len(), 1);
-        let bytes = std::fs::read(&baks[0]).unwrap();
-        assert!(!bytes.windows(15).any(|w| w == b"SQLite format 3"));
+        Store::open(&baks[0]).unwrap();
         let v: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
@@ -438,7 +389,6 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("t.db");
             let mut conn = Connection::open(&path).unwrap();
-            conn.pragma_update(None, "key", "pw").unwrap();
             migrate(&mut conn, &path, &MIGRATIONS[..k]).unwrap();
             conn.execute(
                 "INSERT INTO txn (id, account, date, amount_minor, currency, direction, source, \
@@ -447,7 +397,7 @@ mod tests {
             )
             .unwrap();
             drop(conn);
-            let s = Store::open(&path, "pw").unwrap_or_else(|e| panic!("upgrade from v{k}: {e}"));
+            let s = Store::open(&path).unwrap_or_else(|e| panic!("upgrade from v{k}: {e}"));
             let n: i64 = s
                 .conn
                 .query_row(
@@ -468,7 +418,7 @@ mod tests {
     #[test]
     fn fresh_db_makes_no_backup() {
         let dir = tempfile::tempdir().unwrap();
-        Store::open(&dir.path().join("t.db"), "pw").unwrap();
+        Store::open(&dir.path().join("t.db")).unwrap();
         let n = std::fs::read_dir(dir.path()).unwrap().count();
         assert!(
             std::fs::read_dir(dir.path())
@@ -482,13 +432,12 @@ mod tests {
     fn too_new_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("t.db");
-        Store::open(&path, "pw").unwrap();
+        Store::open(&path).unwrap();
         let conn = Connection::open(&path).unwrap();
-        conn.pragma_update(None, "key", "pw").unwrap();
         conn.pragma_update(None, "user_version", 99).unwrap();
         drop(conn);
         assert!(matches!(
-            Store::open(&path, "pw"),
+            Store::open(&path),
             Err(StoreError::TooNew { found: 99, supported }) if supported == MIGRATIONS.len()
         ));
     }

@@ -7,7 +7,6 @@ pub mod gym;
 pub mod health;
 pub mod invest;
 pub mod iou;
-pub mod keyfile;
 pub mod ledger;
 pub mod money;
 pub mod notes;
