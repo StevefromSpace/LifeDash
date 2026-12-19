@@ -1,7 +1,7 @@
 // Money page: Overview (Month/Week/Day), History, Accounts, Bills, Invest.
 // Server endpoints: crates/server/src/api/{money,ledger,bills,invest}.rs.
 import { $, api, money, isoDay } from "./api.js";
-import { h, field, select, guarded, rupees } from "./money-ui.js";
+import { h, field, select, guarded, rupees, confirmDialog } from "./money-ui.js";
 import { renderYear } from "./money-year.js";
 import { matches, toCsv, download, payeeGuess } from "./money-tools.js";
 import { render as renderBillsPage } from "./bills.js";
@@ -365,7 +365,7 @@ async function categoryDialog(name) {
     style: "color:var(--danger)",
     onclick: () =>
       guarded(err, async () => {
-        if (!confirm(`Delete category "${name}"? Past entries keep their label.`)) return;
+        if (!await confirmDialog(`Delete category "${name}"? Past entries keep their label.`)) return;
         await api("/api/money/categories/delete", { method: "POST", json: { name } });
         dlg.close();
         reloadActive();
@@ -510,7 +510,7 @@ function txnRow(t) {
   const del = h("button", {
     type: "button", class: "link-btn", text: "Delete", "aria-label": `Delete ${label}`,
     onclick: async () => {
-      if (!confirm(`Delete "${label}"?`)) return;
+      if (!await confirmDialog(`Delete "${label}"?`)) return;
       await api(`/api/txns/${encodeURIComponent(t.id)}/delete`, { method: "POST", json: {} });
       reloadActive();
     },
@@ -661,7 +661,7 @@ async function renderBills(txns, plan) {
         title: "Click to undo payment",
         text: "\u2713",
         onclick: async () => {
-          if (!confirm(`Undo paid status for "${name}"?`)) return;
+          if (!await confirmDialog(`Undo paid status for "${name}"?`, "Undo")) return;
           await api(`/api/txns/${encodeURIComponent(t.id)}/delete`, { method: "POST", json: {} });
           loadOverview();
         },

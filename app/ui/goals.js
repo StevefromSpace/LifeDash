@@ -1,5 +1,6 @@
 // Goals page. Server endpoints: crates/server/src/api/goals.rs. Text only via textContent.
 import { $, api, money, isoDay } from "./api.js";
+import { confirmDialog } from "./money-ui.js";
 
 const AREAS = ["money", "fitness", "health", "study", "career", "personal"];
 
@@ -106,7 +107,7 @@ function goalCard(g) {
         ? h("button", { class: "link-btn", type: "button", onclick: () => act(`/api/goals/${g.id}/status`, { status: "done" }) }, "Mark done")
         : h("button", { class: "link-btn", type: "button", onclick: () => act(`/api/goals/${g.id}/status`, { status: "active" }) }, "Reopen"),
       g.status === "active" ? h("button", { class: "link-btn", type: "button", onclick: () => act(`/api/goals/${g.id}/status`, { status: "dropped" }) }, "Drop") : null,
-      h("button", { class: "link-btn", type: "button", onclick: () => confirm("Delete this goal?") && act(`/api/goals/${g.id}/delete`, {}) }, "Delete"),
+      h("button", { class: "link-btn", type: "button", onclick: async () => { if (await confirmDialog("Delete this goal?")) act(`/api/goals/${g.id}/delete`, {}); } }, "Delete"),
     ),
   );
   return h("article", { class: "goal" }, ...kids);

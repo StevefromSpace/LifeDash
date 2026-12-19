@@ -1,5 +1,6 @@
 // Bills & subscriptions. Server endpoints: crates/server/src/api/bills.rs.
 import { $, api, money, isoDay } from "./api.js";
+import { confirmDialog } from "./money-ui.js";
 
 const BODY = `
 <div class="grid">
@@ -105,7 +106,7 @@ function billRow(b) {
   }
   actions.append(btn("Edit", `Edit ${b.name}`, () => openForm(b)));
   actions.append(btn("Delete", `Delete ${b.name}`, async () => {
-    if (!confirm(`Delete "${b.name}"? Past payments stay in Money.`)) return;
+    if (!await confirmDialog(`Delete "${b.name}"? Past payments stay in Money.`)) return;
     await api(`/api/bills/${encodeURIComponent(b.id)}/delete`, { method: "POST", json: {} });
     load();
   }));

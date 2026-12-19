@@ -1,5 +1,6 @@
 // Investments page. Server endpoints: crates/server/src/api/invest.rs.
 import { $, api, money, isoDay } from "./api.js";
+import { confirmDialog } from "./money-ui.js";
 
 const KINDS = { mutual_fund: "Mutual fund", stock: "Stock", fd: "FD", rd: "RD", gold: "Gold", other: "Other" };
 const STATUSES = ["active", "paused", "stopped"];
@@ -137,7 +138,7 @@ async function loadContribs() {
     const units = c.units_milli === null ? "" : ` · ${c.units_milli / 1000} units`;
     li.append(el("span", `${c.date}${units}`), el("span", money(c.amount_minor), "amt"));
     li.append(button("Delete", `Delete contribution of ${money(c.amount_minor)} on ${c.date}`, async () => {
-      if (!confirm("Delete this contribution? Its money entry is removed too.")) return;
+      if (!await confirmDialog("Delete this contribution? Its money entry is removed too.")) return;
       await act("c-error", () => api(`/api/invest/contributions/${encodeURIComponent(c.id)}/delete`, { method: "POST", json: {} }));
     }));
     return li;

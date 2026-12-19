@@ -3,6 +3,7 @@
 import { api, isoDay } from "./api.js";
 import { lineChart } from "./charts.js";
 import { weightCards } from "./weight.js";
+import { confirmDialog } from "./money-ui.js";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const kg = (g) => `${+(g / 1000).toFixed(2)} kg`;
@@ -154,7 +155,7 @@ function historyCard(sessions) {
       el("span", {}, `${label} — ${s.sets.length} sets`, el("br"), el("span", { class: "muted" }, names)),
       el("span", {},
         btn("Edit", () => { S.draft = sessionToDraft(s); S.root.querySelector("#logger").replaceWith(loggerCard()); scrollTo(0, 0); }),
-        btn("Delete", async () => { if (confirm(`Delete session on ${s.date}?`)) { await api(`/api/gym/sessions/${encodeURIComponent(s.id)}/delete`, { method: "POST", json: {} }); load(); } }))));
+        btn("Delete", async () => { if (await confirmDialog(`Delete session on ${s.date}?`)) { await api(`/api/gym/sessions/${encodeURIComponent(s.id)}/delete`, { method: "POST", json: {} }); load(); } }))));
   }
   if (!sessions.length) list.append(el("li", {}, "No sessions in the last 90 days"));
   return card("History", list);
@@ -213,7 +214,7 @@ function routinesCard() {
   const list = el("ul", { class: "list" });
   for (const t of S.templates) {
     list.append(el("li", {}, el("span", {}, `${t.name} — ${t.items.map((i) => `${S.ex.get(i.exercise_id)?.name || "?"} ${i.sets}×${i.reps}`).join(", ")}`),
-      el("span", {}, btn("Edit", () => editor.edit(t)), btn("Delete", async () => { if (confirm(`Delete routine "${t.name}"?`)) { await api(`/api/gym/templates/${encodeURIComponent(t.id)}/delete`, { method: "POST", json: {} }); load(); } }))));
+      el("span", {}, btn("Edit", () => editor.edit(t)), btn("Delete", async () => { if (await confirmDialog(`Delete routine "${t.name}"?`)) { await api(`/api/gym/templates/${encodeURIComponent(t.id)}/delete`, { method: "POST", json: {} }); load(); } }))));
   }
   if (!S.templates.length) list.append(el("li", {}, "No routines yet"));
 

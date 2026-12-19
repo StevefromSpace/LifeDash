@@ -2,6 +2,7 @@
 // All user text goes in via textContent (notes keep line breaks through CSS pre-wrap).
 import { $, api, isoDay } from "./api.js";
 import { h } from "./goals.js";
+import { confirmDialog } from "./money-ui.js";
 
 const TEMPLATE = `
 <header class="topbar"><h1 class="brand">Tasks</h1></header>
@@ -80,7 +81,7 @@ async function notesTab(body) {
       h("div", { class: "row" },
         h("button", { class: "link-btn", type: "button", onclick: () => post(`/api/notes/${n.id}`, { title: n.title, body: n.body, tags: n.tags, pinned: !n.pinned }) }, n.pinned ? "Unpin" : "Pin"),
         h("button", { class: "link-btn", type: "button", onclick: edit }, "Edit"),
-        h("button", { class: "link-btn", type: "button", onclick: () => confirm("Delete this note?") && post(`/api/notes/${n.id}/delete`) }, "Delete")));
+        h("button", { class: "link-btn", type: "button", onclick: async () => { if (await confirmDialog("Delete this note?")) post(`/api/notes/${n.id}/delete`); } }, "Delete")));
   });
   body.replaceChildren(h("section", { class: "card" }, form), search, ...cards);
 }
