@@ -116,7 +116,7 @@ function goalCard(g) {
 function progressForm(g) {
   const val = h("input", { type: "number", step: "any", required: true, "aria-label": `New value in ${g.unit}`, placeholder: `Now (${g.unit})` });
   const date = h("input", { type: "date", value: isoDay(new Date()), required: true, "aria-label": "Date" });
-  return h("form", { class: "row", onsubmit: (e) => { e.preventDefault(); act(`/api/goals/${g.id}/progress`, { date: date.value, value: scaled(val.value, 0) }); } },
+  return h("form", { class: "row", onsubmit: (e) => { e.preventDefault(); act(`/api/goals/${g.id}/progress`, { date: date.value, value: Math.round(Number(val.value)) }); } },
     val, date, h("button", { class: "btn", type: "submit" }, "Log"));
 }
 

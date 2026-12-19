@@ -7,9 +7,9 @@ const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR",
 export const money = (paise) => inr.format(paise / 100);
 /** "628.35" -> 62835 with digits=2, parsed as text (no float rounding). NaN if not a plain number. */
 export function scaled(text, digits) {
-  const m = /^(-?)(\d+)(?:\.(\d*))?$/.exec(String(text).trim() || "0");
-  if (!m || (m[3] || "").length > digits) return NaN;
-  const n = Number(m[2]) * 10 ** digits + Number((m[3] || "").padEnd(digits, "0") || 0);
+  const m = /^(-?)(\d*)(?:\.(\d*))?$/.exec(String(text).trim());
+  if (!m || !(m[2] + (m[3] || "")) || (m[3] || "").length > digits) return NaN;
+  const n = Number(m[2] || 0) * 10 ** digits + Number((m[3] || "").padEnd(digits, "0") || 0);
   return m[1] ? -n : n;
 }
 /** Local-time YYYY-MM-DD. */
