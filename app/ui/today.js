@@ -32,6 +32,10 @@ export async function render(view) {
   const today = isoDay(new Date());
   const header = el("header", "topbar");
   header.append(el("h1", "brand", longDate(today, { weekday: "long", day: "numeric", month: "long" })));
+  const reset = el("button", "chip", "Reset view");
+  reset.type = "button";
+  reset.hidden = true;
+  header.append(reset);
   const timeline = el("section", "timeline");
   timeline.setAttribute("aria-labelledby", "tl-title");
   const side = el("div", "today-side");
@@ -56,8 +60,25 @@ export async function render(view) {
   const numbers = el("section", "card today-numbers");
   numbers.setAttribute("aria-label", "Numbers");
   numbers.append(tiles);
-  const showDay = (day) => drawTimeline(timeline, today, due, day, showDay);
-  side.append(numbers, calendar(today, due, showDay));
+  let pickedDay = null;
+  let calReset = () => {};
+  const syncReset = (atHomeMonth) => {
+    reset.hidden = atHomeMonth && pickedDay === null;
+  };
+  const showDay = (day) => {
+    pickedDay = day;
+    drawTimeline(timeline, today, due, day, showDay);
+    syncReset(cal.isHomeMonth());
+  };
+  const cal = calendar(today, due, showDay, (atHome) => syncReset(atHome));
+  calReset = cal.reset;
+  reset.addEventListener("click", () => {
+    pickedDay = null;
+    calReset();
+    drawTimeline(timeline, today, due, null, showDay);
+    syncReset(true);
+  });
+  side.append(numbers, cal);
   showDay(null);
 }
 
@@ -111,7 +132,7 @@ function group(label, items, today, empty, mark = "") {
   return sec;
 }
 
-function calendar(today, due, onPick) {
+function calendar(today, due, onPick, onMonthChange) {
   const card = el("section", "card");
   card.setAttribute("aria-labelledby", "td-cal-title");
   const head = el("div", "today-cal-head");
@@ -129,7 +150,10 @@ function calendar(today, due, onPick) {
   const counts = new Map();
   for (const d of due) counts.set(d.date, (counts.get(d.date) || 0) + 1);
 
-  let [y, m] = today.split("-").map(Number);
+  const [homeY, homeM] = today.split("-").map(Number);
+  let y = homeY;
+  let m = homeM;
+  const isHomeMonth = () => y === homeY && m === homeM;
   const draw = () => {
     title.textContent = new Date(y, m - 1, 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
     cells.replaceChildren();
@@ -148,9 +172,12 @@ function calendar(today, due, onPick) {
       b.addEventListener("click", () => onPick(iso));
       cells.append(b);
     }
+    if (onMonthChange) onMonthChange(isHomeMonth());
   };
   prev.addEventListener("click", () => { if (--m < 1) { m = 12; y--; } draw(); });
   next.addEventListener("click", () => { if (++m > 12) { m = 1; y++; } draw(); });
+  card.isHomeMonth = isHomeMonth;
+  card.reset = () => { y = homeY; m = homeM; draw(); };
   draw();
   return card;
 }

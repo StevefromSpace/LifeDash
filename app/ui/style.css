@@ -122,7 +122,8 @@ progress.bar-warn::-moz-progress-bar { background: var(--danger); }
 .row { display: flex; flex-wrap: wrap; gap: var(--s1); align-items: end; }
 .field { display: grid; gap: 4px; }
 label, .field { font-size: 0.9rem; font-weight: 550; color: var(--muted); }
-input, select, textarea { min-height: 46px; padding: 0 12px; border: 2px solid var(--field); border-radius: var(--r-ctl); background: var(--surface); color: var(--ink); font: inherit; font-weight: 450; }
+input, select, textarea { min-height: 44px; padding: 0 12px; border: 2px solid var(--field); border-radius: var(--r-ctl); background: var(--surface); color: var(--ink); font: inherit; font-weight: 450; max-width: 100%; }
+select { min-height: 36px; padding: 0 10px; }
 textarea { padding: 10px 12px; }
 input:hover, select:hover, textarea:hover { border-color: var(--muted); }
 input:focus, select:focus, textarea:focus { border-color: var(--ink); }
@@ -214,7 +215,7 @@ dialog::backdrop { background: rgba(29, 22, 49, 0.45); }
 }
 
 /* Money */
-.txn-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--s1) var(--s2); padding: 8px 0; border-bottom: 2px solid var(--line); }
+.txn-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px var(--s2); padding: 6px 0; border-bottom: 2px solid var(--line); }
 .txn-list .amt { text-align: right; font-weight: 700; }
 .txn-list .note { grid-column: 1 / -1; font-size: 0.85rem; color: var(--muted); }
 .txn-list .actions { display: flex; gap: var(--s1); }
@@ -324,12 +325,14 @@ input.narrow { width: 5rem; }
 .card-head h2 { margin-right: auto; margin-bottom: 0; }
 .pill-stat { padding: 3px 10px; border-radius: 999px; background: var(--area-soft); color: var(--area-ink); font-size: 0.82rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .empty-hint { font-size: 0.88rem; color: var(--muted); padding: 10px 4px; line-height: 1.45; }
+#money-tab-body input, #money-tab-body select { min-height: 38px; padding: 0 10px; min-width: 0; width: 100%; }
 .row-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s1); }
+.row-2 > * { min-width: 0; }
 @media (max-width: 460px) { .row-2 { grid-template-columns: minmax(0, 1fr); } }
-.btn-full { justify-self: stretch; width: 100%; border-radius: 14px; min-height: 44px; }
+.btn-full { justify-self: stretch; width: 100%; border-radius: 14px; min-height: 40px; }
 
-.mini-txns { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
-.mini-txn-row { cursor: pointer; padding: 8px 6px; border-radius: 10px; font-size: 0.9rem; transition: background 0.1s; }
+.mini-txns { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
+.mini-txn-row { cursor: pointer; padding: 6px 4px; border-radius: 10px; font-size: 0.9rem; transition: background 0.1s; }
 .mini-txn-row:hover { background: var(--bg); }
 
 .bill-check-list, .inc-list { gap: 2px; }

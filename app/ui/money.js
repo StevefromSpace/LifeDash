@@ -499,10 +499,13 @@ function editDialog(t) {
 }
 
 function txnRow(t) {
+  const isTransfer = (t.category || "").toLowerCase() === "transfer";
   const who = payeeGuess(t.narration) || t.notes || t.category || "Entry";
   const label = `${who} \u00b7 ${t.category || "Uncategorised"} \u00b7 ${shortDate(t.date)} \u00b7 ${t.account}${t.income_source ? " \u00b7 " + t.income_source : ""}`;
-  const el = li(label, `${t.credit ? "+" : "\u2212"}${money(t.amount_minor)}`, t.status === "needs_review" ? "due-soon" : "");
-  el.lastChild.className = "amt";
+  const amtText = isTransfer ? `\u21c4 ${money(t.amount_minor)}` : `${t.credit ? "+" : "\u2212"}${money(t.amount_minor)}`;
+  const el = li(label, amtText, !isTransfer && t.status === "needs_review" ? "due-soon" : "");
+  if (isTransfer) el.firstChild.prepend(h("span", { class: "inc-badge", text: "Transfer" }), " ");
+  el.lastChild.className = isTransfer ? "amt muted" : "amt";
   const edit = h("button", { type: "button", class: "link-btn", text: "Edit", "aria-label": `Edit ${label}`, onclick: () => editDialog(t) });
   const del = h("button", {
     type: "button", class: "link-btn", text: "Delete", "aria-label": `Delete ${label}`,

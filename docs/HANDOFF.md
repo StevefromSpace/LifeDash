@@ -77,6 +77,13 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
    - Android SMS auto-logging.
 
 ## Log
+### 2026-12-19 — UI audit items 6, 9-12 (`ui/audit-items`)
+- **Transfer badges (#6, `app/ui/money.js`):** `txnRow` adds a `"Transfer"` badge and muted `⇄` amount for `"Transfer"` rows without expense/income styling.
+- **Accessible confirm dialogs (#9, `app/ui/money-ui.js` + `bills.js`, `goals.js`, `gym.js`, `invest.js`, `money.js`, `tasks.js`):** added `confirmDialog(message, okLabel)` (`<dialog>`, Esc cancels, focuses Cancel) and replaced all native `confirm()` calls.
+- **Today reset view (#10, `app/ui/today.js`):** added a quiet `"Reset view"` chip in the Today header, visible only when paged away from the current month or filtered to a picked day.
+- **Compact selects & Money rows (#11, #12, `app/ui/style.css`):** set `select` `min-height: 36px`, `#money-tab-body input, #money-tab-body select` `min-height: 38px; width: 100%; min-width: 0`, `.row-2 > *` `min-width: 0`, and tightened `.txn-list li` / `.mini-txn-row` padding.
+- **Not verified:** live browser rendering at 390px and 1280px widths (verified via CSS/DOM inspection and `node --test app/ui/*.test.mjs` 11/11).
+
 ### 2026-12-19 — Money UI polish on `ui/money-polish` (#1, #2, #3, #4, #5, #7, #8)
 - **Visible & editable Save % (`app/ui/money.js`):** added `Save X%` pill in Month-mode hero strip (`savePctDialog` posting to `POST /api/money/plan/saved`).
 - **True Month stacked bar & bills header (`app/ui/money.js`):** added `Saved / Invested` segment (`savedMonth`) so Month bar + legend sums to Income; `Monthly bills` header now displays `plan.bills_unpaid_minor` (`X/Y paid · ₹... unpaid`).
