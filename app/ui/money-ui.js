@@ -36,3 +36,29 @@ export async function guarded(errEl, fn) {
 
 /** Rupees string from paise for <input>: 12050 -> "120.5". */
 export const rupees = (paise) => String(paise / 100);
+
+/** Accessible <dialog> confirmation; Esc or Cancel resolves false, OK resolves true. Focuses Cancel (safe). */
+export function confirmDialog(message, okLabel = "Delete") {
+  return new Promise((resolve) => {
+    const dlg = h("dialog", { class: "confirm-dialog", "aria-labelledby": "cf-msg" });
+    const cancel = h("button", { class: "btn btn-quiet", type: "button", text: "Cancel" });
+    const ok = h("button", { class: "btn", type: "submit", text: okLabel });
+    const form = h("form", { class: "stack", method: "dialog" },
+      h("p", { id: "cf-msg", text: message }),
+      h("div", { class: "row" }, ok, cancel));
+    let done = false;
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      dlg.remove();
+      resolve(v);
+    };
+    cancel.onclick = () => { dlg.close(); finish(false); };
+    dlg.oncancel = () => finish(false);
+    form.onsubmit = (e) => { e.preventDefault(); dlg.close(); finish(true); };
+    dlg.append(form);
+    document.body.append(dlg);
+    dlg.showModal();
+    cancel.focus();
+  });
+}

@@ -62,6 +62,7 @@ pub struct Account {
     pub opening_minor: i64,
     pub opening_date: String,
     pub balance_minor: i64,
+    pub is_savings: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -331,6 +332,16 @@ impl Store {
         Ok(())
     }
 
+    /// Marks an account as savings (kept apart from spendable money in the UI).
+    pub fn set_account_savings(&self, name: &str, savings: bool) -> Result<(), LedgerError> {
+        let name = self.account_name(name)?;
+        self.conn.execute(
+            "UPDATE money_account SET is_savings = ?1 WHERE name = ?2",
+            params![i64::from(savings), name],
+        )?;
+        Ok(())
+    }
+
     /// Sets the starting balance of an existing account. Activity before `opening_date` stops counting.
     pub fn set_opening(
         &self,
@@ -362,7 +373,7 @@ impl Store {
                  WHERE m.to_account = a.name AND m.deleted = 0 AND m.date >= a.opening_date AND m.date <= ?1), 0) \
              - COALESCE((SELECT SUM(m.amount_minor) FROM money_transfer m \
                  WHERE m.from_account = a.name AND m.deleted = 0 AND m.date >= a.opening_date AND m.date <= ?1), 0) \
-             FROM money_account a ORDER BY a.rowid",
+             , a.is_savings FROM money_account a ORDER BY a.rowid",
         )?;
         let rows = stmt.query_map([day], |r| {
             Ok(Account {
@@ -371,6 +382,7 @@ impl Store {
                 opening_minor: r.get(2)?,
                 opening_date: r.get(3)?,
                 balance_minor: r.get(4)?,
+                is_savings: r.get::<_, i64>(5)? != 0,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -828,6 +840,28 @@ mod tests {
         let id = s.list_transfers(d, d).unwrap()[0].id.clone();
         assert!(s.delete_transfer(&id).unwrap());
         assert!(!s.delete_transfer(&id).unwrap());
+    }
+
+    #[test]
+    fn savings_flag_is_kept_and_transfers_to_it_are_not_spend() {
+        let (_d, mut s) = store();
+        s.add_account("Savings", "bank", 2_000_000, date(2027, 1, 1))
+            .unwrap();
+        assert!(!s.accounts().unwrap().iter().any(|a| a.is_savings));
+        s.set_account_savings("savings", true).unwrap();
+        let d = date(2027, 2, 1);
+        s.add_quick_entry(d, "Income(60000)", Some("SBI"), None, None)
+            .unwrap();
+        s.add_transfer(d, "SBI", "Savings", 1_000_000, "").unwrap();
+        s.add_transfer(d, "Savings", "SBI", 10_000_000, "big purchase")
+            .unwrap();
+        let acc = s.accounts().unwrap();
+        let sav = acc.iter().find(|a| a.name == "Savings").unwrap();
+        assert!(sav.is_savings);
+        assert_eq!(sav.balance_minor, 2_000_000 + 1_000_000 - 10_000_000);
+        let y = s.year_summary(2027).unwrap();
+        assert_eq!((y.total.income_minor, y.total.spend_minor), (6_000_000, 0));
+        assert!(s.set_account_savings("nope", true).is_err());
     }
 
     #[test]

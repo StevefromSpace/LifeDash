@@ -30,6 +30,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/money/income-sources", get(income_sources))
         .route("/api/money/accounts", get(accounts).post(add_account))
         .route("/api/money/accounts/opening", post(set_opening))
+        .route("/api/money/accounts/savings", post(set_savings))
         .route("/api/money/transfers", get(transfers).post(add_transfer))
         .route("/api/money/transfers/{id}/delete", post(delete_transfer))
         .route("/api/money/budgets", get(budgets).post(set_budget))
@@ -253,7 +254,8 @@ async fn accounts(State(st): State<AppState>) -> Result<Json<Vec<Value>>, ApiErr
             .into_iter()
             .map(|a| {
                 json!({ "name": a.name, "kind": a.kind, "opening_minor": a.opening_minor,
-                        "opening_date": a.opening_date, "balance_minor": a.balance_minor })
+                        "opening_date": a.opening_date, "balance_minor": a.balance_minor,
+                        "is_savings": a.is_savings })
             })
             .collect())
     })
@@ -266,6 +268,8 @@ struct AccountReq {
     kind: String,
     opening: String,
     opening_date: Date,
+    #[serde(default)]
+    savings: bool,
 }
 
 async fn add_account(
@@ -276,6 +280,26 @@ async fn add_account(
         .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "opening balance like 1500.50"))?;
     with_store(&st, move |s| {
         s.add_account(&r.name, &r.kind, opening, r.opening_date)?;
+        if r.savings {
+            s.set_account_savings(&r.name, true)?;
+        }
+        Ok(json!({ "ok": true }))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct SavingsReq {
+    name: String,
+    savings: bool,
+}
+
+async fn set_savings(
+    State(st): State<AppState>,
+    Json(r): Json<SavingsReq>,
+) -> Result<Json<Value>, ApiError> {
+    with_store(&st, move |s| {
+        s.set_account_savings(&r.name, r.savings)?;
         Ok(json!({ "ok": true }))
     })
     .await
