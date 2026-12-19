@@ -3,6 +3,11 @@
 > This is the living status file. **Update it at the end of every piece of work** (newest entry at the top of the log).
 > Anyone, human or AI, should be able to read only this file and continue the work.
 
+## Who is doing what
+- **Owner:** product decisions, priorities, and merges.
+- **Claude:** reviewer/merger and Rust + CI work; falls back to haiku subagents only if Antigravity struggles.
+- **Antigravity:** default worker for `app/ui` polish and docs.
+
 ## What LifeDash is
 LifeDash is a local-first personal life dashboard. It covers money, investments, gym, health, goals, calendar, bills, tasks and notes. It runs as a Windows desktop app and an Android app, built with Tauri v2 and a shared Rust core. Data is stored encrypted on each device and synced directly between devices (over Tailscale or LAN). There is no cloud, and the AI runs locally.
 
@@ -16,14 +21,13 @@ LifeDash is a local-first personal life dashboard. It covers money, investments,
 - **Money is stored as integer minor units** (`amount_minor: i64`) plus a currency code. Never floats.
 - **Never commit personal data**: statements, SMS, `.db` files, keys. `.gitignore` enforces this.
 - `unsafe_code = "forbid"` is set workspace-wide.
-- **Workflow:** the main Claude session orchestrates. Subagent workers (haiku, sonnet or opus) implement.
 
 ## Layout
 | Path | What |
 |---|---|
 | `crates/core/` | Shared domain logic (`lifedash-core`) |
 | `crates/core/src/money.rs` | `Txn`, `StatementLine`, Direction/Source/Status |
-| `crates/core/src/reconcile.rs` | Matches SMS transactions against statements (RRN first, then amount Â±2 days) |
+| `crates/core/src/reconcile.rs` | Matches SMS transactions against statements (RRN first, then amount ±2 days) |
 | `crates/core/src/store.rs` | Encrypted SQLite (SQLCipher) store, additive migrations, backup before migrate, refuses newer DBs |
 | `crates/core/src/keyfile.rs` | No password: random 256-bit key in `<db>.key`; `Store::open_keyed(db)`; refuses DB without key file |
 | `crates/server/` | **Desktop = local website**: axum on 127.0.0.1:3000 serving `app/ui` (CSP, nosniff, frame-deny) |
@@ -54,19 +58,23 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 - **Waiting on the user:** nothing blocking. (Statement import was removed 2026-12-15, so no more samples are needed for now; SMS auto-logging is the remaining automation idea and needs SMS samples + the Android app.)
 - **Committed on `website-money` (2026-12-15):** statement import removal, Mix redesign, and the 5-tab Money redesign (`Overview | History | Accounts | Bills | Invest`). Reinstall Windows autostart (`scripts\install-windows.ps1`) when ready so the release binary matches.
 - **Owner's rules of engagement learned the hard way:** be quick and show results, don't over-explain; the UI must be one screen per page with little scrolling and "not too much to do"; Money must show **true numbers**; never ask for passwords; the harness blocks Claude from deleting `%APPDATA%\LifeDash`, ask the owner to run it via `!`; the laptop has ~0.7 GB free RAM so run cargo with `-j 1` and never start a second cargo.
-- **Owner timeline:** starts real use **2026-12-30**, real tracking from **2027-01-01**; Antigravity will also help with Development by **2026-12-18**.
+- **Owner timeline:** starts real use **2026-12-30**, real tracking from **2027-01-01**.
 
 ## Next steps
-1. ~~Android workflow green + APK on phone~~ (done 2026-12-13). Debug package id is `com.lifedash.app.debug`; launch: `adb shell am start -n com.lifedash.app.debug/com.lifedash.app.MainActivity`. `adb` is at `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe` (not on PATH).
-2. CI is green on PR #1: merge it (owner's call).
-2b. ~~Android safe-area bug~~ (fixed in CSS, 2026-12-13; not yet re-checked on phone).
-3. ~~Website login~~ **removed 2026-12-13 (owner fears forgetting a password)**. DB key is a random 256-bit key in `<db>.key` next to the DB; **back up both files together**. Protections kept: Host must be 127.0.0.1/localhost (421), writes need header `x-lifedash` (403). PIN lock on Android still to do.
-4. ~~JSON API + real data on website~~ done (`crates/server/src/api/`). Android has no backend yet: `app/ui` now calls `/api/*`, so the APK shows a failing lock screen until Tauri commands or an embedded server exist. **Owner decided (2026-12-13): website first, app later.**
-4b. ~~Website modules~~ done (see Log 2026-12-13 MVP). Known gaps to pick up: see Log "Known gaps".
-5. ~~Autostart~~ done (`scripts/install-windows.ps1`).
-6. ~~Bank parsers~~ built then **removed 2026-12-15** (owner decided to drop statement import). Do not rebuild unless asked.
-6b. **Do next (in order):** (a) run `scripts\install-windows.ps1` so the scheduled task uses the updated release binary; (b) refine Money UI placing/layout per owner feedback; (c) check desktop width + dark mode contrast on `History`, `Accounts`, `Bills`, `Invest`, `Today`, `More`; (d) Money polish: "money arrived" split screen, month-end leftover review (keep or sweep to Invest), bill auto-mark; (e) enter real opening balances (`Money → Accounts → Set balance`), merge PR #1 then PR #2 (owner's call); (f) later: Tailscale phone access (`scripts\phone-access.ps1`), AMFI NAV on `invest-nav`, Android backend, sync, SMS logging.
-7. Sync per `docs/sync-design.md` (laptop server is a sync peer). Open points: `reconcile` must be order-independent, and a new migration is needed (`user_hlc`, `extra_json`, `sync_*`).
+1. **Merge PRs (owner's call):** merge PR #1 (`phase-0-core`, CI green), then PR #2 (`website-money`).
+2. **Finish Money v0.0 & UI checks:**
+   - Run `scripts\install-windows.ps1` after final UI/Rust changes so the `LifeDash` task uses the latest release binary.
+   - Check desktop width + dark mode contrast on `History`, `Accounts`, `Bills`, `Invest`, `Today`, `More`.
+   - Money polish: "money arrived" split screen, month-end leftover review (keep or sweep to Invest), bill auto-mark.
+   - Enter real opening balances (`Money → Accounts → Set balance`) before Dec 30.
+3. **Phone & Android (`com.lifedash.app.debug`):**
+   - Android has no backend yet (`app/ui` calls `/api/*`). Next for phone: either wire embedded `lifedash-server` into `app/src-tauri`, or run `scripts\phone-access.ps1` once Tailscale is installed on laptop and phone.
+   - `adb` is at `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`; launch: `adb shell am start -n com.lifedash.app.debug/com.lifedash.app.MainActivity`. PIN lock on Android still to do.
+   - Security facts: website login removed 2026-12-13; DB key is a random 256-bit key in `<db>.key` (back up both together); Host must be `127.0.0.1`/`localhost` (421), writes need header `x-lifedash` (403).
+4. **Later (v0.1+):**
+   - Resume AMFI NAV auto-valuation on `invest-nav` (fmt/clippy/test one cargo at a time, then FD auto-value + CAS PDF import).
+   - Sync per `docs/sync-design.md` (laptop server is a sync peer; `reconcile` must be order-independent; new migration needed for `user_hlc`, `extra_json`, `sync_*`).
+   - Android SMS auto-logging.
 
 ## Log
 ### 2026-12-17 (late) — Category rename/delete tests & dark-mode/layout CSS pass
@@ -128,26 +136,26 @@ What changed (owner asked, 2026-12-15: "we are removing statement, give me somet
 
 ### 2026-12-14 (money: finish list)
 - **Starting balance** for existing accounts: `Store::set_opening` + `POST /api/money/accounts/opening {name, opening, opening_date}`; Setup form defaults to the coming 1 January in December. Activity before the date stops counting.
-- **Balance check** on the Accounts card: type what the bank shows, get match / "â‚¹X more/less, probably a missing spend/income". UI-only, no adjustment entry (owner fixes the missing entry instead).
-- **Entries filters:** search (category/account/note/bank text/amount), category (from this month's entries, so typed-unknown names work), account; shows "n of m Â· net". Client-side over the loaded month.
+- **Balance check** on the Accounts card: type what the bank shows, get match / "₹X more/less, probably a missing spend/income". UI-only, no adjustment entry (owner fixes the missing entry instead).
+- **Entries filters:** search (category/account/note/bank text/amount), category (from this month's entries, so typed-unknown names work), account; shows "n of m · net". Client-side over the loaded month.
 - **CSV export:** "Download CSV" (month, honours filters) and "Download <year> as CSV" in Year summary. `app/ui/money-tools.js` (`matches`, `toCsv` with Excel formula guard + UTF-8 BOM, `balanceVerdict`), tests `node --test app/ui/money-tools.test.mjs`.
 - **Spent-per-month bar chart** in Year summary (existing `barChart`).
 - **Phone:** `LIFEDASH_HOST` env adds one allowed Host (tested: exact match only, `x.ts.net.evil.example` rejected). `scripts/phone-access.ps1`.
 - Still missing for Money: bank statement import (samples), Android app + SMS.
 ### 2026-12-13 (Vivid redesign)
-- Owner said the old dark UI felt "abandoned in 2015". New look **Vivid** (owner's pick): light background, colour per area (`[data-area]` on `<body>`: today teal, money green, gym orange, invest blue, bills pink, tasks violet, goals yellow), 2px ink borders, hard shadows, Bricolage Grotesque font (self-hosted, `app/ui/fonts/`). Nav: bottom bar on phones, sidebar â‰¥900px.
-- **Global quick-add box** at the top of every page (`app/ui/quick.js`): `198 food swiggy` â†’ money entry (extra words become the txn note; `add_quick_entry` gained a `note` param), `70.4kg` â†’ weight, `todo pay rent tomorrow` â†’ task. Money page keeps its own form (account/date pickers).
-- **Health page removed**, weight moved to the bottom of Gym (`weight.js` â†’ `weightCards`). API stays `/api/health/*`.
+- Owner said the old dark UI felt "abandoned in 2015". New look **Vivid** (owner's pick): light background, colour per area (`[data-area]` on `<body>`: today teal, money green, gym orange, invest blue, bills pink, tasks violet, goals yellow), 2px ink borders, hard shadows, Bricolage Grotesque font (self-hosted, `app/ui/fonts/`). Nav: bottom bar on phones, sidebar ≥900px.
+- **Global quick-add box** at the top of every page (`app/ui/quick.js`): `198 food swiggy` → money entry (extra words become the txn note; `add_quick_entry` gained a `note` param), `70.4kg` → weight, `todo pay rent tomorrow` → task. Money page keeps its own form (account/date pickers).
+- **Health page removed**, weight moved to the bottom of Gym (`weight.js` → `weightCards`). API stays `/api/health/*`.
 - Today: date is the heading; day timeline (Today / This week / Later) on the left, tiles + calendar on the right.
 - Checked in a browser at 1360px and 390px: every page renders, no horizontal overflow (fix: `grid-template-columns: minmax(0,1fr)` on `.grid/.card/.stack`).
 - Follow-ups: Today timeline doesn't show what was logged today yet.
 ### 2026-12-13 (website MVP)
 - Built by 5 parallel module agents on worktree branches, merged into `website-money`. Migrations in order: 0001 txn, 0002 money (categories+aliases, accounts/wallets, transfers, income sources, budgets, year carry-over), 0003 bills (bill_item, iou_person, iou_entry), 0004 invest (holding, contrib, value, plan), 0005 gym+health, 0006 goals/tasks/notes/reading.
-- Every module exposes `GET /api/<m>/summary?date=` â†’ `{cards:[{title,value,detail}], due:[{date,title,kind}]}`; `app/ui/today.js` (default route) shows all cards, a merged "Coming up" list and a month calendar of due items (click a day to filter).
-- Cross-module rows in `txn`: bill mark-paid â†’ id `bill-{id}-{due}` (idempotent); investment contribution â†’ `invest:<id>` (category Investment, not counted as spend). Transfers between wallets never count as spend/income. IOUs never create txns.
+- Every module exposes `GET /api/<m>/summary?date=` → `{cards:[{title,value,detail}], due:[{date,title,kind}]}`; `app/ui/today.js` (default route) shows all cards, a merged "Coming up" list and a month calendar of due items (click a day to filter).
+- Cross-module rows in `txn`: bill mark-paid → id `bill-{id}-{due}` (idempotent); investment contribution → `invest:<id>` (category Investment, not counted as spend). Transfers between wallets never count as spend/income. IOUs never create txns.
 - `Store::backup_into` (VACUUM INTO, stays encrypted); server `daily_backup` + `spawn_backups` thread (own connection).
-- Verified in a browser on a scratch DB: all 8 pages render with no errors; quick add `Food(198) + Travel(80)` â†’ Today shows â‚¹278 spent; a â‚¹199 bill shows on Today, in Coming up and on the calendar.
-- **Known gaps:** opening balances default 0 (owner must enter real ones in Money â†’ setup); no NAV/XIRR (manual values only); task monthly repeat drifts after month-end clamp (Jan 31â†’Feb 28â†’28); completing a repeating task can't be undone cleanly; note edit uses `prompt()`; no goal edit; no IOU entry edit/delete UI; no Health Connect import; Google Calendar sync and the Android app come after MVP.
+- Verified in a browser on a scratch DB: all 8 pages render with no errors; quick add `Food(198) + Travel(80)` → Today shows ₹278 spent; a ₹199 bill shows on Today, in Coming up and on the calendar.
+- **Known gaps:** opening balances default 0 (owner must enter real ones in Money → setup); no NAV/XIRR (manual values only); task monthly repeat drifts after month-end clamp (Jan 31→Feb 28→28); completing a repeating task can't be undone cleanly; note edit uses `prompt()`; no goal edit; no IOU entry edit/delete UI; no Health Connect import; Google Calendar sync and the Android app come after MVP.
 - **2026-12-13 health trimmed to weight only** (owner: "too much"). Sleep/water/steps/mood/targets removed from core, API and UI; old `health_log` columns and `health_target` table are left in the DB unused (additive-migration rule). Weigh-in reminder on Today when the last weight is over 7 days old.
 ### 2026-12-13 (foundation for parallel modules)
 - Removed password/lock screen/session cookie; key file `<db>.key` (CSPRNG via `getrandom`, create-new). DB exists but key missing: server refuses to start (never makes a fresh DB over data). Store opened once at startup in `Arc<Mutex<Store>>`.
@@ -188,10 +196,10 @@ What changed (owner asked, 2026-12-15: "we are removing statement, give me somet
 - Desktop changed from a Tauri app to a **local website** (axum server on the laptop, opened in the browser), at the owner's request. Android stays Tauri. The laptop server acts as a sync peer. The Tauri desktop shell remains until the server replaces it.
 
 ## 2026-12-14 — Statement import (SBI, Bank of Baroda) — **REMOVED 2026-12-15, history only**
-- `crates/core/src/statement.rs`: `pdf_words` (lopdf 0.48, decrypts with password, walks content streams incl. Form XObjects) â†’ `parse` (finds Date/Narration/Debit/Credit/Balance header, groups rows, checks each row against the running balance; any mismatch aborts the import).
-- Verified on real Sepâ€“Nov SBI (142 lines) and Nov BoB (14 lines) PDFs in `samples/` (gitignored). Rerun: `LIFEDASH_SAMPLE=â€¦ LIFEDASH_SAMPLE_PW=â€¦ cargo test -p lifedash-core real_sample -- --ignored --nocapture` (prints counts only).
+- `crates/core/src/statement.rs`: `pdf_words` (lopdf 0.48, decrypts with password, walks content streams incl. Form XObjects) → `parse` (finds Date/Narration/Debit/Credit/Balance header, groups rows, checks each row against the running balance; any mismatch aborts the import).
+- Verified on real Sep–Nov SBI (142 lines) and Nov BoB (14 lines) PDFs in `samples/` (gitignored). Rerun: `LIFEDASH_SAMPLE=… LIFEDASH_SAMPLE_PW=… cargo test -p lifedash-core real_sample -- --ignored --nocapture` (prints counts only).
 - `reconcile` now also lets a statement line claim a hand-typed entry with no `line_key` (keeps the typed narration), so typed + imported spends aren't double counted.
-- `POST /api/import/statement?account=NAME`, raw PDF body (10 MiB), password in `x-pdf-password` header. UI: Money â†’ Accounts card â†’ "Import bank statement".
+- `POST /api/import/statement?account=NAME`, raw PDF body (10 MiB), password in `x-pdf-password` header. UI: Money → Accounts card → "Import bank statement".
 - Not done: own-account transfers (SBIâ†’BoB/KGB "JOHAN JO/BARB|KLGB") still import as spend/income; Kerala Gramin Bank works with the same parser (verified on a real Sep–Dec PDF, 151 lines; KGB paints every word twice, so `pdf_words` drops exact duplicates).
 - Balance guarantee: after every import the server compares the app's balance on the statement's last day (`Store::accounts_on`) with the statement's closing balance and returns `balance_ok`, `app_balance_minor`, `account_starts`. The UI shows a green "matches" line or a red mismatch with the difference, plus a one-click "start this account at the statement's opening balance on its first day" fix that re-runs the import.
 
