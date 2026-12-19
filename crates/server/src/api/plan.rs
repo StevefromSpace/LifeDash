@@ -1,9 +1,8 @@
-//! Month plan endpoints: "Left this month", saved-first %, money goals. Core: crates/core/src/plan.rs.
+//! Month plan endpoints: "Left this month", money goals. Core: crates/core/src/plan.rs.
 
 use axum::{
     Json, Router,
     extract::{Query, State},
-    http::StatusCode,
     routing::{get, post},
 };
 use jiff::civil::Date;
@@ -16,7 +15,6 @@ use super::{ApiError, AppState, with_store};
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/money/plan", get(plan))
-        .route("/api/money/plan/saved", post(set_saved))
         .route("/api/money/goals", get(goals).post(add_goal))
         .route("/api/money/goals/delete", post(delete_goal))
 }
@@ -35,9 +33,7 @@ pub(super) fn plan_json(s: &lifedash_core::store::Store, date: Date) -> Result<V
         date,
     )?;
     Ok(json!({
-        "month": ym, "income_minor": p.income_minor, "saved_pct": p.saved_pct,
-        "saved_fixed_minor": p.saved_fixed_minor,
-        "saved_reserve_minor": p.saved_reserve_minor, "invested_minor": p.invested_minor,
+        "month": ym, "income_minor": p.income_minor, "invested_minor": p.invested_minor,
         "goals_minor": p.goals_minor, "bills_unpaid_minor": p.bills_unpaid_minor,
         "spend_minor": p.spend_minor, "left_minor": p.left_minor,
         "per_day_minor": p.per_day_minor, "days_left": p.days_left,
@@ -61,30 +57,6 @@ fn goals_json(s: &lifedash_core::store::Store, ym: &str) -> Result<Vec<Value>, A
 
 async fn plan(State(st): State<AppState>, Query(q): Query<DateQ>) -> Result<Json<Value>, ApiError> {
     with_store(&st, move |s| plan_json(s, q.date)).await
-}
-
-#[derive(Deserialize)]
-struct SavedReq {
-    pct: Option<i64>,
-    /// Rupees like "5000"; takes precedence over `pct`.
-    amount: Option<String>,
-}
-
-async fn set_saved(
-    State(st): State<AppState>,
-    Json(r): Json<SavedReq>,
-) -> Result<Json<Value>, ApiError> {
-    with_store(&st, move |s| {
-        match (r.amount, r.pct) {
-            (Some(a), _) => s.set_saved_fixed(amount(&a)?)?,
-            (None, Some(p)) => s.set_saved_pct(p)?,
-            (None, None) => {
-                return Err(ApiError::new(StatusCode::BAD_REQUEST, "send pct or amount"));
-            }
-        }
-        Ok(json!({ "ok": true }))
-    })
-    .await
 }
 
 #[derive(Deserialize)]
@@ -162,12 +134,6 @@ mod tests {
             json!({ "name": "", "target": "1", "monthly": "1", "start_month": "2027-01" }),
         );
         assert_eq!(send(&app, bad).await.0, 400);
-        assert_eq!(
-            send(&app, post("/api/money/plan/saved", json!({ "pct": 10 })))
-                .await
-                .0,
-            200
-        );
         let (c, v) = send(
             &app,
             Request::get("/api/money/plan?date=2027-01-10")
@@ -176,21 +142,9 @@ mod tests {
         )
         .await;
         assert_eq!(c.as_u16(), 200);
-        // 10,000 income − 1,000 saved first − 2,000 goal = 7,000.
-        assert_eq!(v["left_minor"], 700_000);
+        // 10,000 income − 2,000 goal = 8,000.
+        assert_eq!(v["left_minor"], 800_000);
         assert_eq!(v["goals"].as_array().unwrap().len(), 1);
-        assert_eq!(
-            send(&app, post("/api/money/plan/saved", json!({ "pct": 200 })))
-                .await
-                .0,
-            400
-        );
-        assert_eq!(
-            send(&app, post("/api/money/plan/saved", json!({ "pct": 20 })))
-                .await
-                .0,
-            200
-        );
         let id = v["goals"][0]["id"].as_str().unwrap();
         assert_eq!(
             send(&app, post("/api/money/goals/delete", json!({ "id": id })))

@@ -301,13 +301,18 @@ input.narrow { width: 5rem; }
 #money-tab-body .card { padding: 18px 20px; gap: 12px; }
 #money-tab-body .card h2 { font-size: 1.1rem; font-weight: 750; }
 .seg-sm .seg-btn { min-height: 28px; padding: 0 10px; font-size: 0.8rem; }
+.savings-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--bg); }
+.savings-card[hidden] { display: none !important; }
+.savings-card > div:first-child { display: grid; }
+.savings-card .num { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.acc-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: baseline; padding: 10px 0; border-top: 1px solid var(--line); }
+.acc-row:first-child { border-top: 0; }
+.acc-row .acc-name { font-weight: 600; }
+.acc-row .acc-bal { font-variant-numeric: tabular-nums; font-weight: 700; }
+.acc-row .acc-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 0.82rem; }
+.badge-sav { margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--area-soft); color: var(--ink); font-size: 0.72rem; font-weight: 700; }
 .wallets-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 0.85rem; }
 .wallet-pill { border: 1.5px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--ink); padding: 4px 11px; font: inherit; font-size: 0.82rem; cursor: pointer; font-variant-numeric: tabular-nums; transition: border-color 0.12s, background 0.12s; }
-.save-box { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--bg); font-size: 0.88rem; }
-.save-box[hidden] { display: none !important; }
-.save-box label { display: flex; align-items: center; gap: 6px; }
-.save-box input { width: 7.5em; min-height: 36px; }
-.save-box input[type="number"] { width: 5em; }
 .month-left { font-size: 0.4em; font-weight: 600; letter-spacing: 0; color: var(--muted); white-space: normal; }
 .wallet-pill:hover { border-color: var(--area); background: var(--area-soft); }
 .cat-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }

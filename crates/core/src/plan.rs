@@ -36,10 +36,6 @@ pub struct MoneyGoal {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanMonth {
     pub income_minor: i64,
-    pub saved_pct: i64,
-    /// Fixed Save amount, when one is set (it replaces `saved_pct` of income).
-    pub saved_fixed_minor: Option<i64>,
-    pub saved_reserve_minor: i64,
     pub invested_minor: i64,
     pub goals_minor: i64,
     pub bills_unpaid_minor: i64,
@@ -60,46 +56,6 @@ fn month_index(m: &str) -> Result<i64, LedgerError> {
 }
 
 impl Store {
-    pub fn saved_pct(&self) -> Result<i64, LedgerError> {
-        Ok(self
-            .conn
-            .query_row("SELECT saved_pct FROM money_plan WHERE id=1", [], |r| {
-                r.get(0)
-            })?)
-    }
-
-    pub fn saved_fixed_minor(&self) -> Result<Option<i64>, LedgerError> {
-        Ok(self.conn.query_row(
-            "SELECT saved_fixed_minor FROM money_plan WHERE id=1",
-            [],
-            |r| r.get(0),
-        )?)
-    }
-
-    /// Setting a percentage clears any fixed amount.
-    pub fn set_saved_pct(&self, pct: i64) -> Result<(), LedgerError> {
-        if !(0..=100).contains(&pct) {
-            return bad("saved percentage must be 0 to 100");
-        }
-        self.conn.execute(
-            "UPDATE money_plan SET saved_pct=?1, saved_fixed_minor=NULL WHERE id=1",
-            params![pct],
-        )?;
-        Ok(())
-    }
-
-    /// Set aside a fixed amount each month instead of a percentage.
-    pub fn set_saved_fixed(&self, minor: i64) -> Result<(), LedgerError> {
-        if minor < 0 {
-            return bad("saved amount cannot be negative");
-        }
-        self.conn.execute(
-            "UPDATE money_plan SET saved_fixed_minor=?1 WHERE id=1",
-            params![minor],
-        )?;
-        Ok(())
-    }
-
     pub fn add_money_goal(
         &self,
         name: &str,
@@ -180,7 +136,6 @@ impl Store {
         today: Date,
     ) -> Result<PlanMonth, LedgerError> {
         let t = self.month_totals(year, month)?;
-        let pct = self.saved_pct()?;
         let ym = format!("{year:04}-{month:02}");
         let goals_minor: i64 = self
             .money_goals(&ym)?
@@ -197,19 +152,12 @@ impl Store {
             .filter(|b| b.active && b.next_due <= end)
             .map(|b| b.amount_minor)
             .sum();
-        let fixed = self.saved_fixed_minor()?;
-        let saved_reserve_minor = fixed.unwrap_or(t.income_minor * pct / 100);
-        let left_minor = t.income_minor
-            - saved_reserve_minor.max(t.invested_minor)
-            - goals_minor
-            - bills_unpaid_minor
-            - t.spend_minor;
+        // Savings are a real account now (transfers), so nothing is reserved here.
+        let left_minor =
+            t.income_minor - t.invested_minor - goals_minor - bills_unpaid_minor - t.spend_minor;
         let days_left = i64::from((end.day() - today.day()).max(0)) + 1;
         Ok(PlanMonth {
             income_minor: t.income_minor,
-            saved_pct: pct,
-            saved_fixed_minor: fixed,
-            saved_reserve_minor,
             invested_minor: t.invested_minor,
             goals_minor,
             bills_unpaid_minor,
@@ -255,7 +203,6 @@ mod tests {
     #[test]
     fn left_applies_plan_without_any_apply_step() {
         let (_d, mut s) = store();
-        s.set_saved_pct(10).unwrap();
         s.upsert_many(&[
             txn("pay", Direction::Credit, 1_000_000, None),
             txn("food", Direction::Debit, 100_000, Some("Food")),
@@ -264,12 +211,9 @@ mod tests {
         s.add_money_goal("Phone", 3_000_000, 200_000, "2026-12")
             .unwrap();
         let p = s.plan_month(2026, 12, date(2026, 12, 15)).unwrap();
-        // 10,000 income − 1,000 saved − 2,000 goal − 1,000 spent = 6,000 rupees.
-        assert_eq!(
-            (p.saved_reserve_minor, p.goals_minor, p.left_minor),
-            (100_000, 200_000, 600_000)
-        );
-        assert_eq!((p.days_left, p.per_day_minor), (17, 600_000 / 17));
+        // 10,000 income − 2,000 goal − 1,000 spent = 7,000 rupees.
+        assert_eq!((p.goals_minor, p.left_minor), (200_000, 700_000));
+        assert_eq!((p.days_left, p.per_day_minor), (17, 700_000 / 17));
     }
 
     #[test]
@@ -330,26 +274,5 @@ mod tests {
         assert!(s.add_money_goal(" ", 1, 1, "2026-12").is_err());
         assert!(s.add_money_goal("x", 0, 1, "2026-12").is_err());
         assert!(s.add_money_goal("x", 1, 1, "2026-13").is_err());
-        assert!(s.set_saved_pct(101).is_err());
-    }
-
-    #[test]
-    fn fixed_save_amount_replaces_percentage_until_pct_is_set_again() {
-        let (_d, mut s) = store();
-        s.upsert_many(&[txn("pay", Direction::Credit, 1_000_000, None)])
-            .unwrap();
-        s.set_saved_fixed(250_000).unwrap();
-        let p = s.plan_month(2026, 12, date(2026, 12, 15)).unwrap();
-        assert_eq!(
-            (p.saved_fixed_minor, p.saved_reserve_minor, p.left_minor),
-            (Some(250_000), 250_000, 750_000)
-        );
-        assert!(s.set_saved_fixed(-1).is_err());
-        s.set_saved_pct(10).unwrap();
-        let p = s.plan_month(2026, 12, date(2026, 12, 15)).unwrap();
-        assert_eq!(
-            (p.saved_fixed_minor, p.saved_reserve_minor),
-            (None, 100_000)
-        );
     }
 }

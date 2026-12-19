@@ -223,3 +223,9 @@ What changed (owner asked, 2026-12-15: "we are removing statement, give me somet
 - Shortcuts (also in the `plan.rs` header): a bill paid in the bank but not marked paid counts twice until marked; EveryDays bills reserve one instalment per month.
 - Not yet: Mix-design nav (Today/Money/More), money-arrived split screen, month-end leftover review, bank-statement auto-marking of bills.
 - Check done on a scratch DB: phone layout renders, Paid keeps Left unchanged. Dark mode and desktop not re-checked.
+
+## 2026-12-19 - Savings card replaces Save-first
+- Removed the Save-first reserve (`saved_pct`/`saved_fixed_minor` plan API + UI). Left this month = income - invested - goals - unpaid bills - spend. Columns stay in `money_plan` (unused, additive policy).
+- Savings = an account with `is_savings=1` (migration 0012). Hero shows a Savings card with Add to savings / Withdraw (plain transfers, never income or spend). Accounts rows polished (badge, balance, Set balance, Mark as savings).
+- Not done: Year start balance "n/a" before first opening date; update/rollback script; migration-upgrade CI test.
+
