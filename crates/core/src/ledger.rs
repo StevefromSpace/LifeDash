@@ -213,6 +213,8 @@ impl Store {
             return Err(LedgerError::NotFound);
         }
         let tx = self.conn.transaction()?;
+        // alias/rule FKs lack ON UPDATE CASCADE: check them at commit, after children are renamed too
+        tx.execute_batch("PRAGMA defer_foreign_keys = ON")?;
         tx.execute(
             "UPDATE money_category SET name=?2 WHERE name=?1",
             params![old, new],
@@ -246,11 +248,14 @@ impl Store {
             return bad("built-in categories cannot be deleted");
         }
         let tx = self.conn.transaction()?;
+        // children (alias/rule) are removed below; check FKs at commit
+        tx.execute_batch("PRAGMA defer_foreign_keys = ON")?;
         let n = tx.execute("DELETE FROM money_category WHERE name=?1", [name])?;
         if n == 0 {
             return Err(LedgerError::NotFound);
         }
         tx.execute("DELETE FROM money_alias WHERE category=?1", [name])?;
+        tx.execute("DELETE FROM money_rule WHERE category=?1", [name])?;
         tx.execute("DELETE FROM money_budget WHERE category=?1", [name])?;
         tx.commit()?;
         Ok(())
