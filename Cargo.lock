@@ -2254,7 +2254,7 @@ dependencies = [
 
 [[package]]
 name = "lifedash-app"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "lifedash-core",
  "lifedash-server",
@@ -2271,7 +2271,7 @@ dependencies = [
 
 [[package]]
 name = "lifedash-core"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "calamine",
  "jiff 1.1.1",
@@ -2284,7 +2284,7 @@ dependencies = [
 
 [[package]]
 name = "lifedash-server"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "axum",
  "jiff 1.1.1",
