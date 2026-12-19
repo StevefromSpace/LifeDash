@@ -77,6 +77,11 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
    - Android SMS auto-logging.
 
 ## Log
+### 2026-12-19 — Money UI polish on `ui/money-polish` (#1, #2, #3, #7, #8)
+- **Visible & editable Save % (`app/ui/money.js`):** added `Save X%` pill in Month-mode hero strip (`savePctDialog` posting to `POST /api/money/plan/saved`).
+- **True Month stacked bar & bills header (`app/ui/money.js`):** added `Saved / Invested` segment (`savedMonth`) so Month bar + legend sums to Income; `Monthly bills` header now displays `plan.bills_unpaid_minor` (`X/Y paid · ₹... unpaid`).
+- **Mobile layout (`app/ui/style.css`):** `.row-2` collapses to `1fr` below `460px`, and `.txn-list .actions` moves to a second row below `500px`.
+
 ### 2026-12-17 (late) — Category rename/delete tests & dark-mode/layout CSS pass
 - **Category tests (`crates/core/src/ledger.rs`, `crates/server/src/api/ledger.rs`):** added `rename_and_delete_category` unit test (verifying txn/alias/budget updates, built-in protection, and `NotFound` errors) plus API tests for `/api/money/categories/rename` and `/api/money/categories/delete` (`200`/`400`/`404`).
 - **Dark-mode & layout polish (`app/ui/style.css`):** added `color-scheme: dark` (fixes native date/month picker icons and scrollbars), dark `.pot-red` background (`#33141f`), `flex-wrap: wrap` on `.card-head`, `minmax(0, 1fr)` on `.txn-list li`, and removed the dead 2-column `.hero-top` / `.hero-stats` grid so Month hero text sits cleanly on one line.

@@ -395,6 +395,35 @@ async function categoryDialog(name) {
   input.lastChild.select();
 }
 
+function savePctDialog(currentPct) {
+  const dlg = $("edit-dialog");
+  const err = h("p", { class: "error", role: "alert" });
+  const pct = field("sv-pct", "Save-first percentage (0–100)", h("input", { type: "number", min: "0", max: "100", step: "1", required: true }));
+  pct.lastChild.value = String(currentPct);
+  const form = h(
+    "form",
+    { class: "stack", method: "dialog" },
+    h("h2", { id: "edit-title", text: "Save-first %" }),
+    h("p", { class: "muted", text: "Automatically sets aside this % of monthly income from Left this month." }),
+    pct, err,
+    h("div", { class: "row" },
+      h("button", { class: "btn", type: "submit", text: "Save" }),
+      h("button", { class: "btn btn-quiet", type: "button", text: "Cancel", onclick: () => dlg.close() })),
+  );
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    guarded(err, async () => {
+      await api("/api/money/plan/saved", { method: "POST", json: { pct: Number(pct.lastChild.value) } });
+      dlg.close();
+      loadOverview();
+    });
+  };
+  dlg.replaceChildren(form);
+  dlg.showModal();
+  pct.lastChild.focus();
+  pct.lastChild.select();
+}
+
 function editDialog(t) {
   const dlg = $("edit-dialog");
   const err = h("p", { class: "error", role: "alert" });
@@ -542,6 +571,7 @@ function renderHero(p, cats, spendMinor, incomeMinor, investPeriod, deltaText) {
   const rest = cats.slice(4).reduce((s, [, v]) => s + v, 0);
   if (rest > 0) segs.push(["Other", rest, COLORS[4]]);
   if (periodMode === "month" && p.bills_unpaid_minor > 0) segs.push(["Bills due", p.bills_unpaid_minor, COLORS[5]]);
+  if (periodMode === "month" && savedMonth > 0) segs.push(["Saved / Invested", savedMonth, "#0ea5e9"]);
   const segSum = segs.reduce((s, [, v]) => s + v, 0);
   const total = (periodMode === "month" ? Math.max(incomeMinor, segSum) : segSum) || 1;
   $("plan-bar").replaceChildren(
@@ -556,8 +586,8 @@ function renderHero(p, cats, spendMinor, incomeMinor, investPeriod, deltaText) {
       : [h("li", { class: "muted", text: periodMode === "month" ? "Add an expense or income to see your breakdown" : "No spending in this period" })]),
   );
 
-  // Compact wallets strip right in the hero
-  $("wallets-strip").replaceChildren(
+  // Compact wallets strip right in the hero (+ Save % pill in Month mode)
+  const strip = [
     h("span", { class: "muted", text: "Wallets:" }),
     ...meta.accounts.map((a) =>
       h("button", {
@@ -566,10 +596,19 @@ function renderHero(p, cats, spendMinor, incomeMinor, investPeriod, deltaText) {
         onclick: () => openTab("accounts"),
         title: "Open Accounts & balances",
       }, `${a.name} `, h("strong", { text: money(a.balance_minor) }))),
-  );
+  ];
+  if (periodMode === "month") {
+    strip.push(h("button", {
+      type: "button",
+      class: "wallet-pill",
+      onclick: () => savePctDialog(p.saved_pct),
+      title: "Click to change Save-first %",
+    }, `Save ${p.saved_pct}%`));
+  }
+  $("wallets-strip").replaceChildren(...strip);
 }
 
-async function renderBills(txns) {
+async function renderBills(txns, plan) {
   const { from, to } = monthRange();
   const today = isoDay(new Date());
   const { bills } = await api(`/api/bills?date=${today}`);
@@ -577,8 +616,7 @@ async function renderBills(txns) {
   const paidTxns = txns.filter((t) => (t.id || "").startsWith("bill-") && t.date >= from && t.date <= to);
   const paidCount = paidTxns.length;
   const totalBills = due.length + paidCount;
-  const dueSum = due.reduce((s, b) => s + b.amount_minor, 0);
-  $("bills-meta").textContent = `${paidCount}/${totalBills} paid \u00b7 ${money(dueSum)} due`;
+  $("bills-meta").textContent = `${paidCount}/${totalBills} paid \u00b7 ${money(plan.bills_unpaid_minor)} unpaid`;
 
   const rows = [
     ...due.map((b) => {
@@ -707,7 +745,7 @@ async function loadOverview() {
   const monthIncomes = monthTxns.filter((t) => t.credit && !isMove(t));
 
   renderHero(p, cats, spendMinor, incomeMinor, investPeriod, deltaText);
-  renderBills(monthTxns);
+  renderBills(monthTxns, p);
   renderIncome(monthIncomes);
 
   const recent = [...spend].reverse().slice(0, 3);

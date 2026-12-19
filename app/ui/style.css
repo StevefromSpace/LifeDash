@@ -218,6 +218,10 @@ dialog::backdrop { background: rgba(29, 22, 49, 0.45); }
 .txn-list .amt { text-align: right; font-weight: 700; }
 .txn-list .note { grid-column: 1 / -1; font-size: 0.85rem; color: var(--muted); }
 .txn-list .actions { display: flex; gap: var(--s1); }
+@media (max-width: 500px) {
+  .txn-list li { grid-template-columns: minmax(0, 1fr) auto; }
+  .txn-list .actions { grid-column: 1 / -1; justify-content: flex-end; }
+}
 .cat-row { align-items: baseline; }
 .filters { margin-bottom: var(--s1); }
 .filters .field { flex: 1 1 9rem; min-width: 0; }
@@ -315,6 +319,7 @@ input.narrow { width: 5rem; }
 .pill-stat { padding: 3px 10px; border-radius: 999px; background: var(--area-soft); color: var(--area-ink); font-size: 0.82rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .empty-hint { font-size: 0.88rem; color: var(--muted); padding: 10px 4px; line-height: 1.45; }
 .row-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s1); }
+@media (max-width: 460px) { .row-2 { grid-template-columns: minmax(0, 1fr); } }
 .btn-full { justify-self: stretch; width: 100%; border-radius: 14px; min-height: 44px; }
 
 .mini-txns { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
