@@ -1,6 +1,7 @@
 //! LifeDash desktop: a local website served to the browser on this machine only.
 
 mod api;
+mod nav;
 
 use axum::{
     Router,
@@ -142,6 +143,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let store = Store::open_keyed(&db)?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
     spawn_backups(db.clone());
+    nav::spawn_nav_refresh(db.clone());
     println!("LifeDash running at http://{addr} (data: {})", db.display());
     axum::serve(listener, app(ui_dir(), api::AppState::new(store))).await?;
     Ok(())

@@ -6,6 +6,7 @@ pub mod goals;
 pub mod gym;
 pub mod health;
 pub mod invest;
+pub mod invest_nav;
 pub mod iou;
 pub mod keyfile;
 pub mod ledger;
