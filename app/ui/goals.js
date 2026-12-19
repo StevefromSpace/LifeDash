@@ -1,5 +1,5 @@
 // Goals page. Server endpoints: crates/server/src/api/goals.rs. Text only via textContent.
-import { $, api, money, isoDay } from "./api.js";
+import { $, api, money, isoDay, scaled } from "./api.js";
 import { confirmDialog } from "./money-ui.js";
 
 const AREAS = ["money", "fitness", "health", "study", "career", "personal"];
@@ -116,7 +116,7 @@ function goalCard(g) {
 function progressForm(g) {
   const val = h("input", { type: "number", step: "any", required: true, "aria-label": `New value in ${g.unit}`, placeholder: `Now (${g.unit})` });
   const date = h("input", { type: "date", value: isoDay(new Date()), required: true, "aria-label": "Date" });
-  return h("form", { class: "row", onsubmit: (e) => { e.preventDefault(); act(`/api/goals/${g.id}/progress`, { date: date.value, value: Math.round(Number(val.value)) }); } },
+  return h("form", { class: "row", onsubmit: (e) => { e.preventDefault(); act(`/api/goals/${g.id}/progress`, { date: date.value, value: scaled(val.value, 0) }); } },
     val, date, h("button", { class: "btn", type: "submit" }, "Log"));
 }
 
@@ -144,7 +144,7 @@ export function render(view) {
     e.preventDefault();
     $("goal-error").textContent = "";
     const savings = $("g-source").value === "savings_year";
-    const scale = savings ? 100 : 1; // savings goals are stored in paise
+    const scale = savings ? 2 : 0; // savings goals are stored in paise
     try {
       await api("/api/goals", {
         method: "POST",
@@ -153,8 +153,8 @@ export function render(view) {
           area: $("g-area").value,
           source: $("g-source").value,
           unit: savings ? "\u20B9" : $("g-unit").value,
-          start_value: Math.round(Number($("g-start").value) * scale),
-          target_value: Math.round(Number($("g-target").value) * scale),
+          start_value: scaled($("g-start").value, scale),
+          target_value: scaled($("g-target").value, scale),
           start_date: isoDay(new Date()),
           deadline: $("g-deadline").value || null,
           why: $("g-why").value,

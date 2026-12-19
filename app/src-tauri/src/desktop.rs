@@ -73,6 +73,9 @@ fn server_url(app: &App) -> Result<String, Box<dyn Error>> {
                 "LifeDash could not start: {e}\n\nYour data is untouched. A backup copy sits next to lifedash.db.\n"
             );
             let _ = std::fs::write(lifedash_server::data_dir().join("startup-error.txt"), note);
+            error_box(&format!(
+                "LifeDash could not start.\n\n{e}\n\nYour data is untouched."
+            ));
             Err(e)
         }
     }
@@ -96,6 +99,24 @@ fn is_lifedash_running() -> bool {
         && s.read_to_string(&mut body).is_ok()
         && body.contains("\"app\":\"lifedash\"")
 }
+
+/// A GUI app has no console, so a failed start would otherwise be invisible. Uses PowerShell's
+/// message box (no extra dependency, no unsafe); the text goes via env so it is never parsed as code.
+#[cfg(windows)]
+fn error_box(text: &str) {
+    use std::os::windows::process::CommandExt;
+    const NO_WINDOW: u32 = 0x0800_0000;
+    let script = "Add-Type -AssemblyName System.Windows.Forms; \
+        [void][System.Windows.Forms.MessageBox]::Show($env:LIFEDASH_MSG, 'LifeDash')";
+    let _ = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .env("LIFEDASH_MSG", text)
+        .creation_flags(NO_WINDOW)
+        .status();
+}
+
+#[cfg(not(windows))]
+fn error_box(_text: &str) {}
 
 fn is_addr_in_use(e: &(dyn Error + 'static)) -> bool {
     e.downcast_ref::<std::io::Error>()

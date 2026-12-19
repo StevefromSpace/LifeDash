@@ -1,5 +1,5 @@
 // Investments page. Server endpoints: crates/server/src/api/invest.rs.
-import { $, api, money, isoDay } from "./api.js";
+import { $, api, money, isoDay, scaled } from "./api.js";
 import { confirmDialog } from "./money-ui.js";
 
 const KINDS = { mutual_fund: "Mutual fund", stock: "Stock", fd: "FD", rd: "RD", gold: "Gold", other: "Other" };
@@ -72,8 +72,8 @@ const BODY = `
   </details>
 </div>`;
 
-const toPaise = (rupees) => Math.round(Number(rupees) * 100);
-const toMilli = (units) => Math.round(Number(units) * 1000);
+const toPaise = (rupees) => scaled(rupees, 2);
+const toMilli = (units) => scaled(units, 3);
 const pct = (bp) => `${bp < 0 ? "-" : "+"}${Math.floor(Math.abs(bp) / 100)}.${String(Math.abs(bp) % 100).padStart(2, "0")}%`;
 
 function el(tag, text, cls) {

@@ -1,5 +1,5 @@
 // Bills & subscriptions. Server endpoints: crates/server/src/api/bills.rs.
-import { $, api, money, isoDay } from "./api.js";
+import { $, api, money, isoDay, scaled } from "./api.js";
 import { confirmDialog } from "./money-ui.js";
 
 const BODY = `
@@ -75,7 +75,7 @@ const btn = (label, aria, onclick, cls = "link-btn") => {
   b.onclick = onclick;
   return b;
 };
-const paise = (v) => Math.round(Number(v) * 100);
+const paise = (v) => scaled(v, 2);
 const rupees = (p) => String(p / 100);
 
 function cycleText(c) {

@@ -1,6 +1,6 @@
 // Weight section shown on the Gym page: weight card, log form, 90-day trend.
 // Server endpoints: crates/server/src/api/health.rs (API name kept so stored data is untouched).
-import { api, isoDay } from "./api.js";
+import { api, isoDay, scaled } from "./api.js";
 import { lineChart } from "./charts.js";
 
 function el(tag, props = {}, ...kids) {
@@ -25,7 +25,7 @@ function logForm(date, log, reload) {
   const form = el("form", { class: "stack", onsubmit: async (e) => {
     e.preventDefault();
     err.textContent = "";
-    const json = { date, weight_g: Math.round(Number(weight.value) * 1000), note: note.value };
+    const json = { date, weight_g: scaled(weight.value, 3), note: note.value };
     try { await api("/api/health/log", { method: "POST", json }); reload(date); } catch (x) { err.textContent = x.message; }
   } },
   el("label", { class: "field" }, el("span", { class: "muted" }, "Date"), dateIn),

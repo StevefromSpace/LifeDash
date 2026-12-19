@@ -110,6 +110,12 @@ impl Store {
                     .map(|(c, d)| (c.as_str(), cell(d)))
                     .filter(|(_, v)| *v != Value::Null)
                     .unzip();
+                // Money is whole paise; a fractional or text amount means a damaged or hand-edited file.
+                if let Some(c) = names.iter().zip(&vals).find_map(|(c, v)| {
+                    (c.ends_with("_minor") && !matches!(v, Value::Integer(_))).then_some(c)
+                }) {
+                    return Err(bad(format!("sheet {table}: {c} must be a whole number")));
+                }
                 if names.is_empty() {
                     continue;
                 }
@@ -148,6 +154,20 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let s = Store::open(&d.path().join("t.db")).unwrap();
         (d, s)
+    }
+
+    #[test]
+    fn import_rejects_fractional_money() {
+        let (_d, mut s) = store();
+        let mut wb = rust_xlsxwriter::Workbook::new();
+        let ws = wb.add_worksheet().set_name("txn").unwrap();
+        ws.write_string(0, 0, "id").unwrap();
+        ws.write_string(0, 1, "amount_minor").unwrap();
+        ws.write_string(1, 0, "t1").unwrap();
+        ws.write_number(1, 1, 12.5).unwrap();
+        let bytes = wb.save_to_buffer().unwrap();
+        let err = s.import_workbook(&bytes).unwrap_err().to_string();
+        assert!(err.contains("whole number"), "{err}");
     }
 
     #[test]

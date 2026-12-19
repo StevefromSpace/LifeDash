@@ -13,8 +13,9 @@ use serde_json::{Value, json};
 
 use super::{ApiError, AppState, run_store};
 
-/// A year of heavy use is well under 1 MiB; 32 MiB leaves room for a lifetime.
-const MAX_WORKBOOK: usize = 32 * 1024 * 1024;
+/// A year of heavy use is well under 1 MiB; 8 MiB leaves room for years.
+// shortcut: caps the compressed size only, not the unzipped size; add a zip-entry size check if files come from strangers.
+const MAX_WORKBOOK: usize = 8 * 1024 * 1024;
 const XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 pub fn routes() -> Router<AppState> {
