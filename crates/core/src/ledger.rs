@@ -771,9 +771,7 @@ mod tests {
 
         s.rename_category("Pets", "Animals").unwrap();
         assert_eq!(s.canonical("cat").unwrap(), "Animals");
-        let txns = s
-            .list_txns(date(2027, 1, 1), date(2027, 1, 31), None)
-            .unwrap();
+        let txns = s.list_between(date(2027, 1, 1), date(2027, 1, 31)).unwrap();
         assert_eq!(txns[0].category.as_deref(), Some("Animals"));
         let buds = s.month_budgets("2027-01").unwrap();
         assert_eq!(buds[0].category, "Animals");
