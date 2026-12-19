@@ -3,6 +3,8 @@
 
 #[cfg(desktop)]
 mod desktop;
+#[cfg(desktop)]
+mod updates;
 
 #[cfg(mobile)]
 fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {

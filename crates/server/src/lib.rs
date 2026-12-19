@@ -55,6 +55,42 @@ fn db_path() -> PathBuf {
         })
 }
 
+/// Folder holding the database, its key and the backups.
+pub fn data_dir() -> PathBuf {
+    db_path()
+        .parent()
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+}
+
+/// Copy of the database (plus its key) taken right before an update replaces the program, so a bad
+/// update can always be undone by hand. Called by the app's updater; an error means "do not update".
+pub fn backup_before_update(version: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let db = db_path();
+    pre_update_backup(&Store::open_keyed(&db)?, &db, version)
+}
+
+fn pre_update_backup(
+    store: &Store,
+    db: &Path,
+    version: &str,
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let safe: String = version
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
+        .collect();
+    let dir = db.with_file_name("backups");
+    std::fs::create_dir_all(&dir)?;
+    let dest = dir.join(format!("pre-update-{safe}.db"));
+    if !dest.exists() {
+        store.backup_into(&dest)?;
+    }
+    std::fs::copy(
+        lifedash_core::keyfile::key_path(db),
+        dir.join("lifedash.db.key"),
+    )?;
+    Ok(dest)
+}
+
 /// Extra allowed host name, e.g. the laptop's Tailscale name `laptop.tail1234.ts.net`, so the
 /// phone can reach us through `tailscale serve` (which proxies to 127.0.0.1 over the tailnet).
 fn extra_host() -> Option<String> {
@@ -232,6 +268,30 @@ mod tests {
         let copy = backups.join("lifedash-2027-01-16.db");
         std::fs::rename(
             backups.join("lifedash.db.key"),
+            lifedash_core::keyfile::key_path(&copy),
+        )
+        .unwrap();
+        Store::open_keyed(&copy).unwrap();
+    }
+
+    #[test]
+    fn pre_update_backup_opens_with_the_copied_key_and_is_repeatable() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("lifedash.db");
+        let store = Store::open_keyed(&db).unwrap();
+        let first = pre_update_backup(&store, &db, "1.2.3").unwrap();
+        assert_eq!(first, pre_update_backup(&store, &db, "1.2.3").unwrap()); // retry is not an error
+        assert!(first.ends_with("pre-update-1.2.3.db"));
+        let hostile = pre_update_backup(&store, &db, "../../x").unwrap();
+        assert_eq!(
+            hostile.parent(),
+            first.parent(),
+            "version cannot escape the folder"
+        );
+        let copy = dir.path().join("restored.db");
+        std::fs::copy(&first, &copy).unwrap();
+        std::fs::copy(
+            dir.path().join("backups").join("lifedash.db.key"),
             lifedash_core::keyfile::key_path(&copy),
         )
         .unwrap();

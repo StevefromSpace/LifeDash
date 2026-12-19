@@ -6,6 +6,15 @@
   "build": {
     "frontendDist": "../ui"
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFDODhBOTQzRUIwQUY4NzkKUldSNStBcnJRNm1Jck9rekFRSTdQMXBWeXptdWFZejd0NlhONnhLcDAyTmJMdnZTRUxwb3VuWVYK",
+      "endpoints": [
+        "https://github.com/StevefromSpace/LifeDash/releases/latest/download/latest.json"
+      ],
+      "windows": { "installMode": "passive" }
+    }
+  },
   "app": {
     "windows": [],
     "security": {
@@ -14,6 +23,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": [
       "nsis"
     ],

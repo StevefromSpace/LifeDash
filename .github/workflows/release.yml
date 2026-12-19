@@ -1,0 +1,29 @@
+name: release
+# Push a tag like v0.1.1 (it must match the version in app/src-tauri/tauri.conf.json) to build the
+# signed Windows installer and publish it with latest.json, which installed apps poll for updates.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install tauri-cli --version "^2" --locked
+      - name: Build, sign and publish
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        with:
+          projectPath: app
+          tagName: ${{ github.ref_name }}
+          releaseName: LifeDash ${{ github.ref_name }}
+          releaseDraft: false
+          uploadUpdaterJson: true
