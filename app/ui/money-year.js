@@ -1,4 +1,4 @@
-// Year view: per-month income / spend / invested / saved, totals, and the carry-over from last year.
+// Year view: per-month income / spend / invested / saved, totals, and start/end balance of all accounts.
 import { api, money, isoDay } from "./api.js";
 import { h, field, guarded } from "./money-ui.js";
 import { barChart } from "./charts.js";
@@ -26,17 +26,6 @@ export async function renderYear(host, year = Number(isoDay(new Date()).slice(0,
   const err = h("p", { class: "error", role: "alert" });
   const yearIn = field("yr-year", "Year", h("input", { type: "number", min: "1970", max: "9999", value: String(year) }));
   yearIn.lastChild.onchange = () => renderYear(host, Number(yearIn.lastChild.value));
-  const carry = field("yr-carry", `Carried in from ${year - 1} (rupees)`, h("input", { inputmode: "decimal" }));
-  carry.lastChild.value = String(y.carry_minor / 100);
-  const save = h("button", { class: "btn", type: "submit", text: "Save carry-over" });
-  const f = h("form", { class: "stack" }, carry, err, save);
-  f.onsubmit = (e) => {
-    e.preventDefault();
-    guarded(err, async () => {
-      await api("/api/money/year", { method: "POST", json: { year, carry: carry.lastChild.value } });
-      await renderYear(host, year);
-    });
-  };
   const spent = y.months.map((m, i) => ({ x: MONTHS[i], y: m.spend_minor / 100 }));
   const rupee = (v) => money(Math.round(v * 100));
   const csv = h("button", {
@@ -50,9 +39,9 @@ export async function renderYear(host, year = Number(isoDay(new Date()).slice(0,
     barChart(spent.some((p) => p.y) ? spent : [], { label: `Spending per month in ${year}`, fmt: rupee }),
     table(y),
     csv,
+    err,
     h("p", { class: "muted", text: `Own earnings (side income): ${money(y.total.own_minor)}. Saved = income \u2212 spent \u2212 invested; transfers and investments never count as spend.` }),
     h("p", { class: "big-number", text: money(y.closing_minor) }),
-    h("p", { class: "muted", text: `Carried-over total at the end of ${year} (carry-in + saved).` }),
-    f,
+    h("p", { class: "muted", text: `All accounts at the end of ${year}. Started the year at ${money(y.start_minor)}; the starting point is each account's opening balance (Money \u203a Accounts).` }),
   );
 }

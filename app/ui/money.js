@@ -50,6 +50,13 @@ const OVERVIEW = `
     <div class="stackbar" id="plan-bar" role="img" aria-label="Where this period's money went"></div>
     <ul class="legend" id="plan-legend"></ul>
     <div class="wallets-strip" id="wallets-strip"></div>
+    <form class="save-box" id="save-box" hidden>
+      <b>Save first</b>
+      <label>Amount <input id="sv-amt" inputmode="decimal" placeholder="0" aria-label="Save amount in rupees"></label>
+      <label>% <input id="sv-pct" type="number" min="0" max="100" step="0.1" aria-label="Save percentage of income"></label>
+      <button class="btn btn-quiet" type="submit">Set</button>
+      <span class="muted" id="sv-note"></span>
+    </form>
     <p class="error" id="plan-error" role="alert"></p>
   </section>
 
@@ -395,33 +402,40 @@ async function categoryDialog(name) {
   input.lastChild.select();
 }
 
-function savePctDialog(currentPct) {
-  const dlg = $("edit-dialog");
-  const err = h("p", { class: "error", role: "alert" });
-  const pct = field("sv-pct", "Save-first percentage (0–100)", h("input", { type: "number", min: "0", max: "100", step: "1", required: true }));
-  pct.lastChild.value = String(currentPct);
-  const form = h(
-    "form",
-    { class: "stack", method: "dialog" },
-    h("h2", { id: "edit-title", text: "Save-first %" }),
-    h("p", { class: "muted", text: "Automatically sets aside this % of monthly income from Left this month." }),
-    pct, err,
-    h("div", { class: "row" },
-      h("button", { class: "btn", type: "submit", text: "Save" }),
-      h("button", { class: "btn btn-quiet", type: "button", text: "Cancel", onclick: () => dlg.close() })),
-  );
-  form.onsubmit = (e) => {
+// Save box: typing an amount recalculates the % (of this month's income) and vice versa.
+function wireSaveBox() {
+  const f = $("save-box");
+  f.onsubmit = (e) => {
     e.preventDefault();
-    guarded(err, async () => {
-      await api("/api/money/plan/saved", { method: "POST", json: { pct: Number(pct.lastChild.value) } });
-      dlg.close();
+    const body = f.dataset.last === "pct" ? { pct: Math.round(Number($("sv-pct").value)) } : { amount: $("sv-amt").value.trim() };
+    guarded($("plan-error"), async () => {
+      await api("/api/money/plan/saved", { method: "POST", json: body });
       loadOverview();
     });
   };
-  dlg.replaceChildren(form);
-  dlg.showModal();
-  pct.lastChild.focus();
-  pct.lastChild.select();
+  $("sv-amt").oninput = () => {
+    f.dataset.last = "amt";
+    const inc = Number(f.dataset.income) / 100;
+    const a = Number($("sv-amt").value);
+    $("sv-pct").value = inc > 0 && a >= 0 ? String(Math.round((a / inc) * 1000) / 10) : "";
+  };
+  $("sv-pct").oninput = () => {
+    f.dataset.last = "pct";
+    const inc = Number(f.dataset.income) / 100;
+    const pc = Number($("sv-pct").value);
+    $("sv-amt").value = pc >= 0 ? String(Math.round(((inc * pc) / 100) * 100) / 100) : "";
+  };
+}
+
+function paintSaveBox(p) {
+  const f = $("save-box");
+  f.hidden = periodMode !== "month";
+  f.dataset.income = String(p.income_minor);
+  f.dataset.last = p.saved_fixed_minor == null ? "pct" : "amt";
+  if (document.activeElement && f.contains(document.activeElement)) return; // do not clobber typing
+  $("sv-amt").value = String(p.saved_reserve_minor / 100);
+  $("sv-pct").value = p.saved_fixed_minor == null ? String(p.saved_pct) : p.income_minor > 0 ? String(Math.round((p.saved_fixed_minor / p.income_minor) * 1000) / 10) : "";
+  $("sv-note").textContent = p.income_minor > 0 ? `of ${money(p.income_minor)} income` : "no income yet this month";
 }
 
 function editDialog(t) {
@@ -539,19 +553,24 @@ function periodDeltaText(spendMinor, prevSpendMinor, label) {
   return `${diff < 0 ? "\u2193" : "\u2191"} ${pct}% vs ${label}`;
 }
 
+function monthLeftBracket(p) {
+  const l = p.left_minor;
+  return h("small", { class: "month-left", title: "Left this month", text: ` (${l < 0 ? "\u2212" : ""}${money(Math.abs(l))} left this month)` });
+}
+
 function renderHero(p, cats, spendMinor, incomeMinor, investPeriod, deltaText) {
   const savedMonth = Math.max(p.saved_reserve_minor, p.invested_minor) + p.goals_minor;
   const suffix = deltaText ? ` \u00b7 ${deltaText}` : "";
   if (periodMode === "day") {
     const isToday = isoDay(anchorDate) === isoDay(new Date());
     $("spend-title").textContent = isToday ? "Spent today" : "Spent on this day";
-    $("safe").textContent = money(spendMinor);
+    $("safe").replaceChildren(money(spendMinor), monthLeftBracket(p));
     $("safe").classList.remove("neg");
     const base = spendMinor > 0 ? `${cats.length} categor${cats.length === 1 ? "y" : "ies"}` : "No spending logged";
     $("plan-line").textContent = `${base}${suffix}`;
   } else if (periodMode === "week") {
     $("spend-title").textContent = "Spent this week";
-    $("safe").textContent = money(spendMinor);
+    $("safe").replaceChildren(money(spendMinor), monthLeftBracket(p));
     $("safe").classList.remove("neg");
     const base = spendMinor > 0 ? `${cats.length} categor${cats.length === 1 ? "y" : "ies"} this week` : "No spending logged";
     $("plan-line").textContent = `${base}${suffix}`;
@@ -586,7 +605,7 @@ function renderHero(p, cats, spendMinor, incomeMinor, investPeriod, deltaText) {
       : [h("li", { class: "muted", text: periodMode === "month" ? "Add an expense or income to see your breakdown" : "No spending in this period" })]),
   );
 
-  // Compact wallets strip right in the hero (+ Save % pill in Month mode)
+  // Compact wallets strip right in the hero
   const strip = [
     h("span", { class: "muted", text: "Wallets:" }),
     ...meta.accounts.map((a) =>
@@ -597,15 +616,8 @@ function renderHero(p, cats, spendMinor, incomeMinor, investPeriod, deltaText) {
         title: "Open Accounts & balances",
       }, `${a.name} `, h("strong", { text: money(a.balance_minor) }))),
   ];
-  if (periodMode === "month") {
-    strip.push(h("button", {
-      type: "button",
-      class: "wallet-pill",
-      onclick: () => savePctDialog(p.saved_pct),
-      title: "Click to change Save-first %",
-    }, `Save ${p.saved_pct}%`));
-  }
   $("wallets-strip").replaceChildren(...strip);
+  paintSaveBox(p);
 }
 
 async function renderBills(txns, plan) {
@@ -787,6 +799,7 @@ async function loadOverview() {
 
 async function mountOverview(body) {
   body.innerHTML = OVERVIEW;
+  wireSaveBox();
   const now = new Date();
   anchorDate = now;
   for (const id of ["entry-date", "inc-date", "tr-date"]) $(id).value = isoDay(now);

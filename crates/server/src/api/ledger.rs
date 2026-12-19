@@ -419,12 +419,17 @@ fn totals_json(t: &ledger::Totals) -> Value {
 async fn year(State(st): State<AppState>, Query(q): Query<YearQ>) -> Result<Json<Value>, ApiError> {
     with_store(&st, move |s| {
         let y = s.year_summary(q.year)?;
+        // Start/closing come from real account balances (opening balance + activity), not a typed carry-over.
+        let sum_on = |day: String| -> Result<i64, ApiError> {
+            Ok(s.accounts_on(&day)?.iter().map(|a| a.balance_minor).sum())
+        };
         Ok(json!({
             "year": y.year,
-            "carry_minor": y.carry_minor,
+            "carry_minor": y.carry_minor, // legacy, kept so old clients keep parsing
             "months": y.months.iter().map(totals_json).collect::<Vec<_>>(),
             "total": totals_json(&y.total),
-            "closing_minor": y.carry_minor + y.total.saved_minor(),
+            "start_minor": sum_on(format!("{:04}-12-31", q.year - 1))?,
+            "closing_minor": sum_on(format!("{:04}-12-31", q.year))?,
         }))
     })
     .await
@@ -587,7 +592,16 @@ mod tests {
         let (_, y) = send(&app, get("/api/money/year?year=2027")).await;
         assert_eq!(y["total"]["spend_minor"], 12_050);
         assert_eq!(y["total"]["own_minor"], 50_000);
-        assert_eq!(y["closing_minor"], 1_002_700 + 50_000 - 12_050);
+        // Closing = real account balances at year end; Cash opened at 1,000 on 2027-01-01.
+        let (_, acc) = send(&app, get("/api/money/accounts")).await;
+        let sum: i64 = acc
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["balance_minor"].as_i64().unwrap())
+            .sum();
+        assert_eq!(y["closing_minor"].as_i64().unwrap(), sum);
+        assert_eq!(y["start_minor"].as_i64().unwrap(), 100_000);
 
         let (_, sm) = send(&app, get("/api/money/summary?date=2027-01-15")).await;
         assert_eq!(sm["cards"][0]["title"], "Left this month");

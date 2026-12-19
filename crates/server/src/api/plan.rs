@@ -3,6 +3,7 @@
 use axum::{
     Json, Router,
     extract::{Query, State},
+    http::StatusCode,
     routing::{get, post},
 };
 use jiff::civil::Date;
@@ -35,6 +36,7 @@ pub(super) fn plan_json(s: &lifedash_core::store::Store, date: Date) -> Result<V
     )?;
     Ok(json!({
         "month": ym, "income_minor": p.income_minor, "saved_pct": p.saved_pct,
+        "saved_fixed_minor": p.saved_fixed_minor,
         "saved_reserve_minor": p.saved_reserve_minor, "invested_minor": p.invested_minor,
         "goals_minor": p.goals_minor, "bills_unpaid_minor": p.bills_unpaid_minor,
         "spend_minor": p.spend_minor, "left_minor": p.left_minor,
@@ -63,7 +65,9 @@ async fn plan(State(st): State<AppState>, Query(q): Query<DateQ>) -> Result<Json
 
 #[derive(Deserialize)]
 struct SavedReq {
-    pct: i64,
+    pct: Option<i64>,
+    /// Rupees like "5000"; takes precedence over `pct`.
+    amount: Option<String>,
 }
 
 async fn set_saved(
@@ -71,7 +75,13 @@ async fn set_saved(
     Json(r): Json<SavedReq>,
 ) -> Result<Json<Value>, ApiError> {
     with_store(&st, move |s| {
-        s.set_saved_pct(r.pct)?;
+        match (r.amount, r.pct) {
+            (Some(a), _) => s.set_saved_fixed(amount(&a)?)?,
+            (None, Some(p)) => s.set_saved_pct(p)?,
+            (None, None) => {
+                return Err(ApiError::new(StatusCode::BAD_REQUEST, "send pct or amount"));
+            }
+        }
         Ok(json!({ "ok": true }))
     })
     .await
