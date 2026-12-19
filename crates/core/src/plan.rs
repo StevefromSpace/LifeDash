@@ -230,6 +230,7 @@ mod tests {
     #[test]
     fn left_applies_plan_without_any_apply_step() {
         let (_d, mut s) = store();
+        s.set_saved_pct(10).unwrap();
         s.upsert_many(&[
             txn("pay", Direction::Credit, 1_000_000, None),
             txn("food", Direction::Debit, 100_000, Some("Food")),

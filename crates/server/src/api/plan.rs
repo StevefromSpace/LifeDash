@@ -152,6 +152,12 @@ mod tests {
             json!({ "name": "", "target": "1", "monthly": "1", "start_month": "2027-01" }),
         );
         assert_eq!(send(&app, bad).await.0, 400);
+        assert_eq!(
+            send(&app, post("/api/money/plan/saved", json!({ "pct": 10 })))
+                .await
+                .0,
+            200
+        );
         let (c, v) = send(
             &app,
             Request::get("/api/money/plan?date=2027-01-10")
