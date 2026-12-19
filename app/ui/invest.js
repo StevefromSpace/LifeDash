@@ -21,8 +21,8 @@ const BODY = `
     <h2 id="hold-title">Holdings</h2>
     <ul class="list txn-list" id="inv-holdings"></ul>
   </section>
-  <section class="card" aria-labelledby="contrib-title">
-    <h2 id="contrib-title">Log a contribution</h2>
+  <details class="card">
+    <summary>Log a contribution</summary>
     <form id="inv-contrib-form" class="stack">
       <label for="c-holding">Fund</label><select id="c-holding" required></select>
       <label for="c-date">Date</label><input id="c-date" type="date" required>
@@ -33,9 +33,9 @@ const BODY = `
     </form>
     <h3 class="sub-title">Past contributions</h3>
     <ul class="list txn-list" id="inv-contribs"></ul>
-  </section>
-  <section class="card" aria-labelledby="value-title">
-    <h2 id="value-title">Update current value</h2>
+  </details>
+  <details class="card">
+    <summary>Update current value</summary>
     <form id="inv-value-form" class="stack">
       <label for="v-holding">Fund</label><select id="v-holding" required></select>
       <label for="v-date">As of</label><input id="v-date" type="date" required>
@@ -43,9 +43,9 @@ const BODY = `
       <p class="error" id="v-error" role="alert"></p>
       <button class="btn" type="submit">Save value</button>
     </form>
-  </section>
-  <section class="card" aria-labelledby="plan-title">
-    <h2 id="plan-title">Plans and reminders</h2>
+  </details>
+  <details class="card">
+    <summary>Plans and reminders</summary>
     <ul class="list txn-list" id="inv-plans"></ul>
     <form id="inv-plan-form" class="stack">
       <label for="p-holding">Fund</label><select id="p-holding" required></select>
@@ -54,9 +54,9 @@ const BODY = `
       <p class="error" id="p-error" role="alert"></p>
       <button class="btn" type="submit">Add plan</button>
     </form>
-  </section>
-  <section class="card" aria-labelledby="new-title">
-    <h2 id="new-title">Add a fund or holding</h2>
+  </details>
+  <details class="card">
+    <summary>Add a fund or holding</summary>
     <form id="inv-new-form" class="stack">
       <label for="n-name">Name</label><input id="n-name" maxlength="100" required>
       <label for="n-kind">Type</label><select id="n-kind"></select>
@@ -68,7 +68,7 @@ const BODY = `
       <p class="error" id="n-error" role="alert"></p>
       <button class="btn" type="submit">Add</button>
     </form>
-  </section>
+  </details>
 </div>`;
 
 const toPaise = (rupees) => Math.round(Number(rupees) * 100);

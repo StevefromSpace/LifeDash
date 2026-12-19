@@ -77,9 +77,10 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
    - Android SMS auto-logging.
 
 ## Log
-### 2026-12-19 — Money UI polish on `ui/money-polish` (#1, #2, #3, #7, #8)
+### 2026-12-19 — Money UI polish on `ui/money-polish` (#1, #2, #3, #4, #5, #7, #8)
 - **Visible & editable Save % (`app/ui/money.js`):** added `Save X%` pill in Month-mode hero strip (`savePctDialog` posting to `POST /api/money/plan/saved`).
 - **True Month stacked bar & bills header (`app/ui/money.js`):** added `Saved / Invested` segment (`savedMonth`) so Month bar + legend sums to Income; `Monthly bills` header now displays `plan.bills_unpaid_minor` (`X/Y paid · ₹... unpaid`).
+- **One-screen Invest & History (`app/ui/invest.js`, `app/ui/money.js`):** collapsed the 4 `Invest` forms (`Log a contribution`, `Update current value`, `Plans and reminders`, `Add a fund or holding`) into closed `<details class="card">` sections; collapsed `Year summary` in `History` into `<details id="yr-details">` (lazy-loaded on open).
 - **Mobile layout (`app/ui/style.css`):** `.row-2` collapses to `1fr` below `460px`, and `.txn-list .actions` moves to a second row below `500px`.
 
 ### 2026-12-17 (late) — Category rename/delete tests & dark-mode/layout CSS pass

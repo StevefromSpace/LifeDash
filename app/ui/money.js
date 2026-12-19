@@ -158,10 +158,10 @@ const HISTORY = `
     <p class="muted" id="filter-total" role="status"></p>
     <ul class="list txn-list" id="txns"></ul>
   </section>
-  <section class="card card-wide" aria-labelledby="yr-title">
-    <h2 id="yr-title">Year summary</h2>
+  <details class="card card-wide" id="yr-details">
+    <summary>Year summary</summary>
     <div id="year-body"></div>
-  </section>
+  </details>
 </div>`;
 
 const ACCOUNTS = `
@@ -945,7 +945,13 @@ async function mountHistory(body) {
   for (const id of ["f-q", "f-cat", "f-acc"]) $(id).oninput = renderTxns;
   $("csv-month").onclick = () => download(`lifedash-${$("h-month").value}.csv`, toCsv(monthTxns.filter((t) => matches(t, filters()))));
   await loadHistory();
-  return renderYear($("year-body"));
+  let yrLoaded = false;
+  $("yr-details").ontoggle = () => {
+    if ($("yr-details").open && !yrLoaded) {
+      yrLoaded = true;
+      renderYear($("year-body"));
+    }
+  };
 }
 
 async function loadAccounts() {
