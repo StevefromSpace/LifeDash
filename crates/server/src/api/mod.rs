@@ -12,6 +12,7 @@ mod ledger;
 mod money;
 mod plan;
 mod tasks;
+mod workbook;
 
 use std::sync::{Arc, Mutex};
 
@@ -105,6 +106,7 @@ pub fn routes(state: AppState) -> Router {
         .merge(invest::routes())
         .merge(gym::routes())
         .merge(health::routes())
+        .merge(workbook::routes())
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(middleware::from_fn(csrf))
         .with_state(state)

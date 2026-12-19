@@ -1,0 +1,200 @@
+//! Excel backup: every money table is one sheet (`SELECT *`), and import reads the sheets back.
+//! Restore on a fresh database reproduces balances exactly because rows keep their ids.
+
+use std::io::Cursor;
+
+use calamine::{Data, Reader, Xlsx};
+use rusqlite::types::Value;
+use rust_xlsxwriter::Workbook;
+
+use crate::store::{Store, StoreError};
+
+/// (sheet/table, replace on conflict). Ledger rows are never overwritten (so an import can't undo
+/// edits); settings-like tables are, so a fresh database ends up exactly as exported.
+const SHEETS: &[(&str, bool)] = &[
+    ("money_category", true),
+    ("money_alias", true),
+    ("money_account", true),
+    ("money_budget", true),
+    ("money_year", true),
+    ("money_rule", true),
+    ("money_pot", true),
+    ("money_pot_cat", true),
+    ("money_plan", true),
+    ("money_goal", true),
+    ("txn", false),
+    ("money_transfer", false),
+    ("money_income_source", false),
+    ("money_pot_move", false),
+];
+
+#[derive(Debug, thiserror::Error)]
+pub enum WorkbookError {
+    #[error("not a valid LifeDash workbook: {0}")]
+    Bad(String),
+    #[error(transparent)]
+    Store(#[from] StoreError),
+}
+
+impl From<rusqlite::Error> for WorkbookError {
+    fn from(e: rusqlite::Error) -> Self {
+        Self::Store(e.into())
+    }
+}
+
+fn bad(e: impl std::fmt::Display) -> WorkbookError {
+    WorkbookError::Bad(e.to_string())
+}
+
+impl Store {
+    /// The whole money database as `.xlsx` bytes.
+    pub fn export_workbook(&self) -> Result<Vec<u8>, WorkbookError> {
+        let mut wb = Workbook::new();
+        for (table, _) in SHEETS {
+            let ws = wb.add_worksheet().set_name(*table).map_err(bad)?;
+            let mut st = self.conn.prepare(&format!("SELECT * FROM {table}"))?;
+            let cols: Vec<String> = st.column_names().map(String::from).collect();
+            for (c, name) in cols.iter().enumerate() {
+                ws.write_string(0, c as u16, name).map_err(bad)?;
+            }
+            let mut rows = st.query([])?;
+            let mut r = 1u32;
+            while let Some(row) = rows.next()? {
+                for c in 0..cols.len() {
+                    match row.get::<_, Value>(c)? {
+                        Value::Null | Value::Blob(_) => None,
+                        Value::Integer(i) => Some(ws.write_number(r, c as u16, i as f64)),
+                        Value::Real(f) => Some(ws.write_number(r, c as u16, f)),
+                        Value::Text(t) => Some(ws.write_string(r, c as u16, &t)),
+                    }
+                    .transpose()
+                    .map_err(bad)?;
+                }
+                r += 1;
+            }
+        }
+        wb.save_to_buffer().map_err(bad)
+    }
+
+    /// Adds what is in `bytes` (an exported workbook). Returns rows added per sheet.
+    /// All-or-nothing: a bad file changes nothing.
+    pub fn import_workbook(&mut self, bytes: &[u8]) -> Result<Vec<(String, usize)>, WorkbookError> {
+        let mut xl: Xlsx<_> = Xlsx::new(Cursor::new(bytes)).map_err(bad)?;
+        let tx = self.conn.transaction()?;
+        let mut report = Vec::new();
+        for (table, replace) in SHEETS {
+            let Ok(range) = xl.worksheet_range(table) else {
+                continue;
+            };
+            let known: Vec<String> = tx
+                .prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))?
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            let mut rows = range.rows();
+            let Some(head) = rows.next() else { continue };
+            let cols: Vec<String> = head.iter().map(|c| c.to_string()).collect();
+            if let Some(c) = cols.iter().find(|c| !known.contains(c)) {
+                return Err(bad(format!("sheet {table} has unknown column {c}")));
+            }
+            let verb = if *replace {
+                "INSERT OR REPLACE"
+            } else {
+                "INSERT OR IGNORE"
+            };
+            let mut n = 0;
+            for row in rows {
+                // Empty cells are left out so column defaults apply (NULL would break NOT NULL).
+                let (names, vals): (Vec<&str>, Vec<Value>) = cols
+                    .iter()
+                    .zip(row)
+                    .map(|(c, d)| (c.as_str(), cell(d)))
+                    .filter(|(_, v)| *v != Value::Null)
+                    .unzip();
+                if names.is_empty() {
+                    continue;
+                }
+                let sql = format!(
+                    "{verb} INTO {table} ({}) VALUES ({})",
+                    names.join(","),
+                    vec!["?"; names.len()].join(",")
+                );
+                n += tx.execute(&sql, rusqlite::params_from_iter(vals))?;
+            }
+            report.push((table.to_string(), n));
+        }
+        tx.commit()?;
+        Ok(report)
+    }
+}
+
+fn cell(d: &Data) -> Value {
+    match d {
+        Data::Int(i) => Value::Integer(*i),
+        Data::Float(f) if f.fract() == 0.0 && f.abs() < 9.0e15 => Value::Integer(*f as i64),
+        Data::Float(f) => Value::Real(*f),
+        Data::String(s) => Value::Text(s.clone()),
+        Data::Bool(b) => Value::Integer(*b as i64),
+        _ => Value::Null,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::money::{Direction, Source, Status, Txn};
+    use jiff::civil::date;
+
+    fn store() -> (tempfile::TempDir, Store) {
+        let d = tempfile::tempdir().unwrap();
+        let s = Store::open(&d.path().join("t.db")).unwrap();
+        (d, s)
+    }
+
+    #[test]
+    fn wipe_then_import_restores_balances_and_is_repeatable() {
+        let (_d, mut a) = store();
+        a.add_account("Bank X", "bank", 500_000, date(2026, 12, 1))
+            .unwrap();
+        let t = Txn {
+            id: "t1".into(),
+            account: "Bank X".into(),
+            date: date(2026, 12, 5),
+            amount_minor: 12_345,
+            currency: "INR".into(),
+            direction: Direction::Debit,
+            rrn: Some("123456789012".into()),
+            narration: "007 chai".into(),
+            category: Some("Food".into()),
+            notes: None,
+            source: Source::Manual,
+            status: Status::Confirmed,
+            line_key: None,
+        };
+        a.upsert_many(&[t]).unwrap();
+        let xlsx = a.export_workbook().unwrap();
+        let before = a.accounts().unwrap();
+
+        let (_d2, mut b) = store();
+        b.import_workbook(&xlsx).unwrap();
+        b.import_workbook(&xlsx).unwrap(); // second import adds nothing
+        let after = b.accounts().unwrap();
+        let pick = |v: &[crate::ledger::Account]| {
+            v.iter()
+                .find(|x| x.name == "Bank X")
+                .map(|x| x.balance_minor)
+        };
+        assert_eq!(pick(&before), Some(500_000 - 12_345));
+        assert_eq!(pick(&after), pick(&before));
+        let n: i64 = b
+            .conn
+            .query_row("SELECT count(*) FROM txn", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 1);
+        let rrn: String = b
+            .conn
+            .query_row("SELECT rrn FROM txn", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rrn, "123456789012"); // text stays text
+        assert!(b.import_workbook(b"not a workbook").is_err());
+    }
+}

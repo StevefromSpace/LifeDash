@@ -16,3 +16,4 @@ pub mod reconcile;
 pub mod rules;
 pub mod store;
 pub mod tasks;
+pub mod workbook;

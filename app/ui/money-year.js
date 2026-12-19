@@ -33,12 +33,24 @@ export async function renderYear(host, year = Number(isoDay(new Date()).slice(0,
     onclick: () => guarded(err, async () =>
       download(`lifedash-${year}.csv`, toCsv(await api(`/api/txns?from=${year}-01-01&to=${year}-12-31`)))),
   });
+  const restore = h("input", { type: "file", accept: ".xlsx", class: "visually-hidden", id: "restore-file" });
+  restore.onchange = () => guarded(err, async () => {
+    const f = restore.files[0];
+    if (!f) return;
+    const r = await api("/api/restore", { method: "POST", body: f });
+    err.textContent = `Restored: ${r.added} rows added.`;
+    renderYear(host, year);
+  });
+  const backup = h("div", { class: "row" },
+    h("a", { class: "btn btn-quiet", href: "/api/backup.xlsx", download: "lifedash-backup.xlsx", text: "Backup everything (Excel)" }),
+    h("label", { class: "btn btn-quiet", for: "restore-file", text: "Restore from Excel" }), restore);
   host.replaceChildren(
     yearIn,
     h("h3", { class: "sub-title", text: "Spent per month" }),
     barChart(spent.some((p) => p.y) ? spent : [], { label: `Spending per month in ${year}`, fmt: rupee }),
     table(y),
     csv,
+    backup,
     err,
     h("p", { class: "muted", text: `Own earnings (side income): ${money(y.total.own_minor)}. Left over = income \u2212 spent \u2212 invested (still in your accounts, not set aside); transfers and investments never count as spend.` }),
     h("p", { class: "big-number", text: y.closing_minor == null ? "n/a" : money(y.closing_minor) }),
