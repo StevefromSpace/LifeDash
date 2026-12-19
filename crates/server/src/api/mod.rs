@@ -97,6 +97,11 @@ pub async fn with_store<T: Serialize + Send + 'static>(
 
 pub fn routes(state: AppState) -> Router {
     Router::new()
+        // Lets the app tell a running LifeDash from some other program that owns the port.
+        .route(
+            "/api/health",
+            axum::routing::get(|| async { Json(serde_json::json!({"app": "lifedash"})) }),
+        )
         .merge(bills::routes())
         .merge(money::routes())
         .merge(ledger::routes())
@@ -161,5 +166,20 @@ mod tests {
             .body(Body::from("{}"))
             .unwrap();
         assert_eq!(send(&app, req).await.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn health_names_the_app() {
+        let (_d, st) = test_state();
+        let app = routes(st);
+        let (code, body) = send(
+            &app,
+            Request::get("/api/health").body(Body::empty()).unwrap(),
+        )
+        .await;
+        assert_eq!(
+            (code, body["app"].as_str()),
+            (StatusCode::OK, Some("lifedash"))
+        );
     }
 }

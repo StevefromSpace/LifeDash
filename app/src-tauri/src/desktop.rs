@@ -63,9 +63,38 @@ fn server_url(app: &App) -> Result<String, Box<dyn Error>> {
             });
             Ok(url)
         }
-        Err(e) if is_addr_in_use(e.as_ref()) => Ok(lifedash_server::default_url()),
-        Err(e) => Err(e),
+        Err(e) if is_addr_in_use(e.as_ref()) && is_lifedash_running() => {
+            Ok(lifedash_server::default_url())
+        }
+        Err(e) => {
+            // A GUI app has no console: leave a note the user can send us. Their data is safe,
+            // the database was backed up (*.bak-v*) before any migration ran.
+            let note = format!(
+                "LifeDash could not start: {e}\n\nYour data is untouched. A backup copy sits next to lifedash.db.\n"
+            );
+            let _ = std::fs::write(lifedash_server::data_dir().join("startup-error.txt"), note);
+            Err(e)
+        }
     }
+}
+
+/// True only if whatever owns the port answers /api/health like LifeDash (not some dev server).
+fn is_lifedash_running() -> bool {
+    use std::io::{Read, Write};
+    use std::time::Duration;
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], lifedash_server::DEFAULT_PORT));
+    let Ok(mut s) = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(2)) else {
+        return false;
+    };
+    let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+    let req = format!(
+        "GET /api/health HTTP/1.0\r\nHost: 127.0.0.1:{}\r\n\r\n",
+        lifedash_server::DEFAULT_PORT
+    );
+    let mut body = String::new();
+    s.write_all(req.as_bytes()).is_ok()
+        && s.read_to_string(&mut body).is_ok()
+        && body.contains("\"app\":\"lifedash\"")
 }
 
 fn is_addr_in_use(e: &(dyn Error + 'static)) -> bool {

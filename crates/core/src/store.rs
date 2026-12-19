@@ -77,6 +77,8 @@ impl Store {
         .map_err(|_| StoreError::NotADatabase)?;
         conn.pragma_update(None, "foreign_keys", true)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
+        // The daily backup uses a second connection; wait instead of failing with "database is locked".
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         migrate(&mut conn, path, MIGRATIONS)?;
         Ok(Store { conn })
     }
@@ -259,6 +261,7 @@ fn migrate(conn: &mut Connection, path: &Path, migrations: &[&str]) -> Result<()
         let ts = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
         let backup = format!("{}.bak-v{current}-{ts}", path.display());
         conn.execute("VACUUM INTO ?1", [backup])?;
+        prune_migration_backups(path);
     }
     for (i, sql) in migrations.iter().enumerate().skip(current) {
         let tx = conn.transaction()?;
@@ -269,9 +272,60 @@ fn migrate(conn: &mut Connection, path: &Path, migrations: &[&str]) -> Result<()
     Ok(())
 }
 
+const KEEP_MIGRATION_BACKUPS: usize = 3;
+
+/// Each migrating start leaves a full copy `<db>.bak-v<n>-<unix secs>`; keep only the newest few.
+/// Best effort: failing to prune must never block a start.
+fn prune_migration_backups(db: &Path) {
+    let (Some(dir), Some(name)) = (db.parent(), db.file_name().and_then(|n| n.to_str())) else {
+        return;
+    };
+    let prefix = format!("{name}.bak-v");
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut found: Vec<(u64, std::path::PathBuf)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let f = e.file_name().into_string().ok()?;
+            let ts = f.strip_prefix(&prefix)?.split('-').nth(1)?.parse().ok()?;
+            Some((ts, e.path()))
+        })
+        .collect();
+    found.sort_by_key(|(ts, _)| std::cmp::Reverse(*ts));
+    for (_, p) in found.into_iter().skip(KEEP_MIGRATION_BACKUPS) {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn migration_backups_keep_only_the_newest() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("lifedash.db");
+        for ts in 100..106 {
+            std::fs::write(dir.path().join(format!("lifedash.db.bak-v1-{ts}")), "x").unwrap();
+        }
+        std::fs::write(&db, "keep").unwrap();
+        prune_migration_backups(&db);
+        let mut left: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            [
+                "lifedash.db",
+                "lifedash.db.bak-v1-103",
+                "lifedash.db.bak-v1-104",
+                "lifedash.db.bak-v1-105"
+            ]
+        );
+    }
 
     fn txn(id: &str) -> Txn {
         Txn {

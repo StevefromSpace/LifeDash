@@ -92,7 +92,7 @@ The repo is empty (only the initial commit). The goal is a personal life dashboa
   - All logic lives in a shared Rust crate `lifedash-core`.
 - **Bonus**: the Android app can read bank SMS itself (`READ_SMS` / `RECEIVE_SMS`, allowed for sideloaded apps). **No separate forwarder app is needed.**
 - **Sync**:
-  - Each device keeps its own encrypted SQLite.
+  - Each device keeps its own encrypted SQLite. **[Superseded 2026-12-20: the database is plain SQLite, not encrypted.]**
   - Each change becomes a row-level op `(row_uuid_v7, table, column values, hybrid-logical-clock, device_id)` in an append-only `changes` table.
   - When the devices can reach each other (home Wi-Fi or Tailscale), they swap the ops the other hasn't seen. The newest clock wins per field.
   - Deletes are tombstones, not hard deletes.
@@ -176,7 +176,7 @@ Source: `2026 Expense .xlsx` (sheets: Total, Income, Expense, Monthly, Investmen
   - `crates/server` serves the desktop as a **local website** on 127.0.0.1 (decided 2026-12-12; no desktop app).
   - `app/src-tauri` is the Tauri v2 **Android** shell (needed to read SMS); `app/ui` is shared by both.
   - `crates/sync-server` is a small `axum` binary used later for the home server.
-- **Storage**: `sqlx` with SQLCipher (`libsqlite3-sys` bundled-sqlcipher).
+- **Storage**: `sqlx` with SQLCipher (`libsqlite3-sys` bundled-sqlcipher). **[Superseded 2026-12-20: the database is plain SQLite, not encrypted.]**
 - **UI**: plain HTML + htmx-style partials rendered by Rust commands, plus uPlot charts. No heavy JS framework.
 - **Money values**: always `amount_minor: i64` plus a `currency` code, never floats. INR is the home currency, converted with daily FX rates from frankfurter.app.
 - **Core modules**: `crates/core/src/{money,sms,import,reconcile,sync,invest,gym,health,goals,calendar,tasks,ai}/`.
@@ -207,7 +207,7 @@ Estimates assume about 10–12 hours a week. The app becomes usable after Phase 
 | Phase | Scope | Est. |
 |---|---|---|
 | 0 | CI gate, branch protection, signing keys, workspace layout | 0.5 wk |
-| 1 | Tauri desktop + Android shells, encrypted SQLite, migrations + backup-before-migrate, PIN lock, Today page | 2 wk |
+| 1 | Tauri desktop + Android shells, encrypted SQLite, migrations + backup-before-migrate, PIN lock, Today page | 2 wk | **[Superseded 2026-12-20: the database is plain SQLite, not encrypted.]**
 | 2 | Money (categories, splits, quick-entry, Cash/UPI Lite wallets) + SBI/BoB/KGB statement parsers + tests | 2.5 wk |
 | 3 | On-phone SMS reading + reconciliation + rules categoriser | 2 wk |
 | 3b | Device pairing + phone↔laptop sync → **start using it daily** | 2 wk |

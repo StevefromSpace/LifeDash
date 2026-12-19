@@ -202,16 +202,16 @@ What changed (owner asked, 2026-12-15: "we are removing statement, give me somet
 - android.yml: OpenSSL needs `RANLIB_aarch64_linux_android`/`AR_aarch64_linux_android` = NDK `llvm-ranlib`/`llvm-ar`.
 
 ### 2026-12-12 (Android build)
-- Local Windows Android build failed twice on OpenSSL/Perl. Moved APK builds to GitHub Actions (`android.yml`). Strawberry Perl kept: it is needed for Windows builds of the encrypted store.
+- Local Windows Android build failed twice on OpenSSL/Perl. Moved APK builds to GitHub Actions (`android.yml`). Strawberry Perl kept: it is needed for Windows builds of the encrypted store. **[Superseded 2026-12-20: the database is plain SQLite, not encrypted.]**
 
 ### 2026-12-12 (later)
-- Encrypted store committed. Desktop Tauri entry removed; `crates/server` local website added. Android project generated; first APK build failed on Perl.
+- Encrypted store committed. Desktop Tauri entry removed; `crates/server` local website added. Android project generated; first APK build failed on Perl. **[Superseded 2026-12-20: the database is plain SQLite, not encrypted.]**
 
 ### 2026-12-12
 - Planned the project and researched it.
 - Built the core crate and reconcile, then the Tauri shell, Today UI and sync design doc.
 - Hardened CI and GitHub.
-- Started the encrypted store.
+- Started the encrypted store. **[Superseded 2026-12-20: the database is plain SQLite, not encrypted.]**
 - Added AGENTS.md + docs/PLAN.md for the Antigravity handover on 2026-12-18.
 
 ### 2026-12-12: decision

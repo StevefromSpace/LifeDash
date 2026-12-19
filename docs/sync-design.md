@@ -148,7 +148,7 @@ GC horizon, it must do a **full resync** (section 5.3 restore path) instead of a
 ## 4. Security
 
 - **Transport:** Noise `Noise_KK_25519_ChaChaPoly_BLAKE2s` via crate **`snow`**. Each device
-  has a static X25519 keypair generated on first run (stored in the SQLCipher db, `sync_meta`).
+  has a static X25519 keypair generated on first run (stored in the SQLCipher db, `sync_meta`). **[Superseded 2026-12-20: the database is plain SQLite, not encrypted.]**
   KK = both static keys known beforehand = mutual authentication + forward secrecy, no CA,
   no certificates. Tailscale is defence in depth, not the trust root. Chose Noise over TLS
   with pinned certs because `rustls` pinning needs custom verifiers on both sides and cert
@@ -162,9 +162,9 @@ GC horizon, it must do a **full resync** (section 5.3 restore path) instead of a
 - **Revoking a lost device:** on the remaining device set `sync_peer.revoked=1` -> its KK
   handshakes are refused. Revoked peers are excluded from the GC min. If the lost phone was
   a pairing hub for a server, the server learns revocation via a synced `sync_peer` row.
-  Honest limit: data already on the lost phone stays there, protected only by SQLCipher +
+  Honest limit: data already on the lost phone stays there, protected only by SQLCipher + **[Superseded 2026-12-20: the database is plain SQLite, not encrypted.]**
   Android device lock. No remote wipe.
-- **At rest:** each device's db is SQLCipher. Backups via `VACUUM INTO` from a SQLCipher
+- **At rest:** each device's db is SQLCipher. Backups via `VACUUM INTO` from a SQLCipher **[Superseded 2026-12-20: the database is plain SQLite, not encrypted.]**
   connection stay encrypted with the same key. The db key is wrapped by the OS keystore
   (Windows DPAPI / Android Keystore); the user also gets a **recovery key** (printed /
   QR, shown once at setup) that can unwrap it, so a backup is usable on new hardware.
@@ -209,7 +209,7 @@ deterministic SMS ids (3.1) make that safe.
 - **HLC unit tests:** string order equals tuple order; overflow; backwards clock; skew reject.
 - **Schema skew:** device on schema N+1 with extra column + extra table syncs through a
   device on schema N and back; values intact.
-- **Two-device simulation:** two in-memory SQLCipher dbs + real `snow` handshake over a
+- **Two-device simulation:** two in-memory SQLCipher dbs + real `snow` handshake over a **[Superseded 2026-12-20: the database is plain SQLite, not encrypted.]**
   loopback TCP socket: pair, sync, kill the socket mid-batch, resume, revoke, check refusal.
 - **Scenario test:** phone ingests SMS (RRN), laptop imports the statement offline, both
   categorise differently at different times, sync -> one row, latest category, status settled.

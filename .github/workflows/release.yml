@@ -13,8 +13,16 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Tag must match the app version
+        shell: pwsh
+        run: |
+          $want = "${{ github.ref_name }}".TrimStart("v")
+          $have = (Get-Content app/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($want -ne $have) { throw "tag v$want does not match tauri.conf.json version $have" }
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # Never publish an installer that fails the tests.
+      - run: cargo test --locked -p lifedash-core -p lifedash-server
       - run: cargo install tauri-cli --version "^2" --locked
       - name: Build, sign and publish
         uses: tauri-apps/tauri-action@v0

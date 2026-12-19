@@ -18,7 +18,7 @@ use std::{
 use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer};
 
 /// Localhost only: other devices on the Wi-Fi cannot reach it.
-const DEFAULT_PORT: u16 = 3000;
+pub const DEFAULT_PORT: u16 = 3000;
 
 /// Port: `LIFEDASH_PORT` (for running a second copy on scratch data), else 3000.
 fn port() -> u16 {
@@ -81,9 +81,12 @@ fn pre_update_backup(
     let dir = db.with_file_name("backups");
     std::fs::create_dir_all(&dir)?;
     let dest = dir.join(format!("pre-update-{safe}.db"));
-    if !dest.exists() {
-        store.backup_into(&dest)?;
-    }
+    // Always take a fresh copy (a retried update must not keep a stale one); the old copy is
+    // only replaced once the new one is complete.
+    let tmp = dir.join(format!("pre-update-{safe}.db.tmp"));
+    let _ = std::fs::remove_file(&tmp);
+    store.backup_into(&tmp)?;
+    std::fs::rename(&tmp, &dest)?;
     Ok(dest)
 }
 

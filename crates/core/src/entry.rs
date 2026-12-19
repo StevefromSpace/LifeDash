@@ -32,6 +32,9 @@ pub fn parse(text: &str) -> Result<Vec<Part>, EntryError> {
                 .checked_add(to_minor(term.trim()).ok_or_else(err)?)
                 .ok_or_else(err)?;
         }
+        if amount == 0 || amount > MAX_MINOR {
+            return Err(err());
+        }
         parts.push(Part {
             category: name.to_string(),
             amount_minor: amount,
@@ -55,16 +58,29 @@ pub fn to_minor(s: &str) -> Option<i64> {
         return None;
     }
     let frac = format!("{frac:0<2}");
-    whole
+    let minor = whole
         .parse::<i64>()
         .ok()?
         .checked_mul(100)?
-        .checked_add(frac.parse().ok()?)
+        .checked_add(frac.parse().ok()?)?;
+    // Same ceiling bills and plans use: keeps SQL SUMs from overflowing and bricking every page.
+    (minor <= MAX_MINOR).then_some(minor)
 }
+
+/// ₹10,000,000,000 in paise.
+pub const MAX_MINOR: i64 = 1_000_000_000_000;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn huge_and_zero_amounts_are_rejected() {
+        assert_eq!(to_minor("10000000000"), Some(MAX_MINOR));
+        assert_eq!(to_minor("10000000000.01"), None);
+        assert!(parse("Food(0)").is_err());
+        assert!(parse("Food(99999999999)").is_err());
+    }
 
     fn p(c: &str, a: i64) -> Part {
         Part {
