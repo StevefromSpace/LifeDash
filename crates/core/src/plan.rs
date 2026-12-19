@@ -135,7 +135,7 @@ impl Store {
             Date::new(year as i16, month as i8, 1).map_err(|e| LedgerError::Bad(e.to_string()))?;
         let accounts = self.accounts()?;
         let is_sav = |n: &str| accounts.iter().any(|a| a.is_savings && a.name == n);
-        Ok(self
+        let transfers: i64 = self
             .list_transfers(from, from.last_of_month())?
             .iter()
             .map(|t| match (is_sav(&t.from), is_sav(&t.to)) {
@@ -143,7 +143,18 @@ impl Store {
                 (true, false) => -t.amount_minor,
                 _ => 0,
             })
-            .sum())
+            .sum();
+        // Money that lands in (or leaves) a savings account as a plain entry (income paid straight
+        // into it, a spend from it) counts too; otherwise moving it out later would count twice.
+        let (a, b) = (from.to_string(), from.last_of_month().to_string());
+        let entries: i64 = self.conn.query_row(
+            "SELECT COALESCE(SUM(CASE t.direction WHEN 'credit' THEN t.amount_minor ELSE -t.amount_minor END), 0) \
+             FROM txn t JOIN money_account m ON m.name = t.account COLLATE NOCASE \
+             WHERE m.is_savings = 1 AND t.deleted = 0 AND t.date >= m.opening_date AND t.date BETWEEN ?1 AND ?2",
+            [&a, &b],
+            |r| r.get(0),
+        )?;
+        Ok(transfers + entries)
     }
 
     /// The month's plan. `today` only sets the per-day figure (pass the month's last day for a
@@ -238,6 +249,23 @@ mod tests {
         // 10,000 income − 2,000 goal − 1,000 spent = 7,000 rupees.
         assert_eq!((p.goals_minor, p.left_minor), (200_000, 700_000));
         assert_eq!((p.days_left, p.per_day_minor), (17, 700_000 / 17));
+    }
+
+    #[test]
+    fn income_paid_into_savings_then_withdrawn_is_not_counted_twice() {
+        let (_d, mut s) = store();
+        s.add_account("Savings", "bank", 0, date(2026, 12, 1))
+            .unwrap();
+        s.set_account_savings("Savings", true).unwrap();
+        let acc = s.accounts().unwrap()[0].name.clone();
+        let d = date(2026, 12, 10);
+        let mut pay = txn("pay", Direction::Credit, 1_000_000, None);
+        pay.account = "Savings".into();
+        s.upsert_many(&[pay]).unwrap();
+        assert_eq!(s.plan_month(2026, 12, d).unwrap().left_minor, 0); // all of it is saved
+        s.add_transfer(d, "Savings", &acc, 1_000_000, "").unwrap();
+        let p = s.plan_month(2026, 12, d).unwrap();
+        assert_eq!((p.income_minor, p.left_minor), (1_000_000, 1_000_000)); // not 2_000_000
     }
 
     #[test]
