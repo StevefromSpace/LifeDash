@@ -77,6 +77,15 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
    - Android SMS auto-logging.
 
 ## Log
+### 2026-12-20 — "Saved" bug, quality system plan (`windows-app`)
+- **Bug:** the Year table's "Saved" column was income − spent − invested, so income with no spending showed as saving. It was a wrong label, not wrong arithmetic. Fixed: `Totals::saved_minor` is now `left_over_minor` (`crates/core/src/ledger.rs`), API field `left_over_minor`, Year column "Left over" (`app/ui/money-year.js`). The goal source `savings_year` (`crates/core/src/goals.rs`) now excludes Transfer rows (own-account moves inflated it); test extended. New test `number_meaning_income_alone_is_left_over_not_saved`.
+- **New rule:** every figure has one definition in `docs/NUMBERS.md` plus a worked-example test. Add a row there for any new figure.
+- **Owner decisions (see `docs/PLAN.md` "Quality and updates"):** sync is same Wi-Fi/hotspot only for now (no accounts, no Tailscale needed; peer-to-peer later if needed); auto-update by default with a switch to turn it off; sync is built last. Memory file `sync-and-testing-direction`.
+- **Already existed (earlier I wrongly called them missing):** golden upgrade test `every_past_schema_version_upgrades_and_keeps_its_data` and the newer-DB guard `too_new_is_refused` in `crates/core/src/store.rs`.
+- **Data:** the owner's DB was moved to `%APPDATA%\LifeDash.old-20261220` (restorable) so the empty app can be tested.
+- **Windows app** (`app/src-tauri`, branch `windows-app`, uncommitted): server became a library (`crates/server/src/lib.rs`), Tauri desktop shell with tray, single instance, window-hide-on-close. Installer built and silent-installed OK on a scratch DB; tray menu not clicked through; updater not built.
+- **Next:** sync test plan below, then signed auto-updater (backup first, rollback on failure), CI smoke test of the built app, then sync.
+
 ### 2026-12-19 — UI audit items 6, 9-12 (`ui/audit-items`)
 - **Transfer badges (#6, `app/ui/money.js`):** `txnRow` adds a `"Transfer"` badge and muted `⇄` amount for `"Transfer"` rows without expense/income styling.
 - **Accessible confirm dialogs (#9, `app/ui/money-ui.js` + `bills.js`, `goals.js`, `gym.js`, `invest.js`, `money.js`, `tasks.js`):** added `confirmDialog(message, okLabel)` (`<dialog>`, Esc cancels, focuses Cancel) and replaced all native `confirm()` calls.

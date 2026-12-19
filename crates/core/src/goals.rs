@@ -236,12 +236,13 @@ impl Store {
     }
 
     /// Saved in `year` = credits minus debits, where "Investment" debits are saved, not spent.
-    /// Transfers between own accounts are not modelled yet and are counted as-is.
+    /// Transfers between own accounts are neither income nor spend, so they are left out.
     pub fn savings_year(&self, year: i16) -> Result<i64, StoreError> {
         Ok(self.conn.query_row(
             "SELECT COALESCE(SUM(CASE WHEN direction = 'credit' THEN amount_minor \
              WHEN COALESCE(category, '') <> 'Investment' COLLATE NOCASE THEN -amount_minor \
-             ELSE 0 END), 0) FROM txn WHERE deleted = 0 AND date BETWEEN ?1 AND ?2",
+             ELSE 0 END), 0) FROM txn WHERE deleted = 0 AND date BETWEEN ?1 AND ?2 \
+             AND lower(COALESCE(category, '')) <> 'transfer'",
             [format!("{year:04}-01-01"), format!("{year:04}-12-31")],
             |r| r.get(0),
         )?)
@@ -459,6 +460,13 @@ mod tests {
         s.insert_txn(&txn("f", "2026-04-01", 7_000, Debit, Some("Food")))
             .unwrap();
         s.delete_txn("f").unwrap();
+        // Moving money between own accounts is one debit + one credit: it must not change the total.
+        s.insert_txn(&txn("g", "2026-03-05", 80_000, Credit, Some("Transfer")))
+            .unwrap();
+        s.insert_txn(&txn("h", "2026-03-05", 80_000, Debit, Some("Transfer")))
+            .unwrap();
+        s.insert_txn(&txn("i", "2026-03-06", 50_000, Credit, Some("Transfer")))
+            .unwrap();
         assert_eq!(s.savings_year(2026).unwrap(), 100_000 - 30_000 - 5_000);
         assert_eq!(s.savings_year(2025).unwrap(), 999_999);
     }

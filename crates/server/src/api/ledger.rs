@@ -437,7 +437,7 @@ struct YearQ {
 fn totals_json(t: &ledger::Totals) -> Value {
     json!({ "income_minor": t.income_minor, "own_minor": t.own_minor,
             "spend_minor": t.spend_minor, "invested_minor": t.invested_minor,
-            "saved_minor": t.saved_minor() })
+            "left_over_minor": t.left_over_minor() })
 }
 
 async fn year(State(st): State<AppState>, Query(q): Query<YearQ>) -> Result<Json<Value>, ApiError> {

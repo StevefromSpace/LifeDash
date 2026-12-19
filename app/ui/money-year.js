@@ -1,11 +1,11 @@
-// Year view: per-month income / spend / invested / saved, totals, and start/end balance of all accounts.
+// Year view: per-month income / spend / invested / left over, totals, and start/end balance of all accounts.
 import { api, money, isoDay } from "./api.js";
 import { h, field, guarded } from "./money-ui.js";
 import { barChart } from "./charts.js";
 import { toCsv, download } from "./money-tools.js";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const COLS = [["income_minor", "Income"], ["spend_minor", "Spent"], ["invested_minor", "Invested"], ["saved_minor", "Saved"]];
+const COLS = [["income_minor", "Income"], ["spend_minor", "Spent"], ["invested_minor", "Invested"], ["left_over_minor", "Left over"]];
 
 function cell(text, cls) {
   return h("td", { class: cls || null, text });
@@ -14,7 +14,7 @@ function cell(text, cls) {
 function table(y) {
   const head = h("tr", {}, h("th", { scope: "col", text: "Month" }), ...COLS.map(([, l]) => h("th", { scope: "col", class: "num", text: l })));
   const rows = y.months.map((m, i) => h("tr", {}, h("th", { scope: "row", text: MONTHS[i] }),
-    ...COLS.map(([k]) => cell(money(m[k]), `num${k === "saved_minor" && m[k] < 0 ? " neg" : ""}`))));
+    ...COLS.map(([k]) => cell(money(m[k]), `num${k === "left_over_minor" && m[k] < 0 ? " neg" : ""}`))));
   const foot = h("tr", {}, h("th", { scope: "row", text: "Total" }), ...COLS.map(([k]) => cell(money(y.total[k]), "num")));
   return h("div", { class: "table-wrap" },
     h("table", { class: "year-table" }, h("caption", { class: "visually-hidden", text: `Money by month, ${y.year}` }),
@@ -40,7 +40,7 @@ export async function renderYear(host, year = Number(isoDay(new Date()).slice(0,
     table(y),
     csv,
     err,
-    h("p", { class: "muted", text: `Own earnings (side income): ${money(y.total.own_minor)}. Saved = income \u2212 spent \u2212 invested; transfers and investments never count as spend.` }),
+    h("p", { class: "muted", text: `Own earnings (side income): ${money(y.total.own_minor)}. Left over = income \u2212 spent \u2212 invested (still in your accounts, not set aside); transfers and investments never count as spend.` }),
     h("p", { class: "big-number", text: y.closing_minor == null ? "n/a" : money(y.closing_minor) }),
     h("p", { class: "muted", text: `All accounts at the end of ${year}. Started the year at ${y.start_minor == null ? "n/a (no account open yet)" : money(y.start_minor)}; the starting point is each account's opening balance (Money \u203a Accounts).` }),
   );

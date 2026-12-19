@@ -1,6 +1,22 @@
+//! LifeDash app. Desktop: runs the local server inside the app and shows it in a window (the same
+//! address also works in a browser). Android: shows the bundled UI.
+
+#[cfg(desktop)]
+mod desktop;
+
+#[cfg(mobile)]
+fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    use tauri::{WebviewUrl, WebviewWindowBuilder};
+    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into())).build()?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = desktop::plugins(builder);
+    builder
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -9,8 +25,12 @@ pub fn run() {
                         .build(),
                 )?;
             }
+            #[cfg(desktop)]
+            desktop::start(app)?;
+            #[cfg(mobile)]
+            start(app)?;
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("error while building tauri application");
+        .expect("error while running LifeDash");
 }

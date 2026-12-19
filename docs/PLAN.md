@@ -223,6 +223,18 @@ Estimates assume about 10–12 hours a week. The app becomes usable after Phase 
 
 Total: about 20–24 weeks for every feature, with daily use starting around week 9.
 
+## Quality and updates (decided 2026-12-20, after the "Saved" bug)
+Why: a mislabelled number is as damaging to users as a crash. The bar is "a user never loses data or
+trusts a wrong figure".
+1. **Number meanings:** `docs/NUMBERS.md` is the one definition of every figure; each has a worked-example test. Changing a figure means changing the doc, the test and the label together.
+2. **Upgrade safety (exists):** `store.rs` tests open a DB left at every past schema version with the newest code and check rows survive; a newer DB is refused; backup (`VACUUM INTO`) before every migration. Keep adding a case when a migration changes existing data.
+3. **Rule tests (todo):** proptest for invariants: balance = opening + credits − debits; importing the same statement twice adds nothing; transfers never change income or spend; two devices merging edits in either order end identical.
+4. **Backup/restore test (todo):** a backup restores to identical data.
+5. **Built-app smoke test in CI (todo):** start the installed app on a scratch DB and click the core flows.
+6. **Auto-update (todo):** Tauri updater with signed releases on GitHub, on by default with a Settings switch to turn it off; automatic backup before update; if the migration fails, roll back and keep the old version. Release to the owner first as a beta, then everyone; a hotfix goes straight through. The update signing key must be backed up: losing it means existing installs can never update. Android cannot update silently when sideloaded: use an in-app "update available" prompt (or a store).
+7. **Diagnostics:** an "Export diagnostics" file the user can send, no telemetry.
+8. **Sync (last, after features):** devices on the same Wi-Fi or a phone hotspot find each other, pair once by QR, no account or server. Peer-to-peer and shared-folder transports can come later behind the same encrypted change log; Tailscale stays optional. Before building, add the sync columns from `docs/sync-design.md` in one additive migration.
+
 ## Verification
 - `cargo test` covers:
   - parser tests on anonymised sample statements and SMS for each bank

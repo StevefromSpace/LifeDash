@@ -93,8 +93,9 @@ pub struct Totals {
 }
 
 impl Totals {
-    /// Saved = income - spend - invested (the owner's sheet definition).
-    pub fn saved_minor(&self) -> i64 {
+    /// Left over = income - spend - invested. NOT "saved": it is money still sitting in the
+    /// accounts, nothing was set aside. See docs/NUMBERS.md.
+    pub fn left_over_minor(&self) -> i64 {
         self.income_minor - self.spend_minor - self.invested_minor
     }
     fn add(&mut self, o: &Totals) {
@@ -951,10 +952,29 @@ mod tests {
             ),
             (570_000, 70_000, 30_000, 100_000)
         );
-        assert_eq!(jan.saved_minor(), 570_000 - 30_000 - 100_000);
+        assert_eq!(jan.left_over_minor(), 570_000 - 30_000 - 100_000);
         assert_eq!(y.total.spend_minor, 35_000);
         assert_eq!(s.year_summary(2026).unwrap().total, Totals::default());
         assert_eq!(s.month_totals(2027, 2).unwrap().spend_minor, 5_000);
+    }
+
+    #[test]
+    fn number_meaning_income_alone_is_left_over_not_saved() {
+        // docs/NUMBERS.md: income 50k, nothing spent => Left over 50k, Invested 0. Nothing is "saved".
+        let (_d, mut s) = store();
+        s.add_quick_entry(date(2027, 1, 3), "Income(50000)", Some("SBI"), None, None)
+            .unwrap();
+        let jan = s.month_totals(2027, 1).unwrap();
+        assert_eq!(
+            (jan.income_minor, jan.spend_minor, jan.invested_minor),
+            (5_000_000, 0, 0)
+        );
+        assert_eq!(jan.left_over_minor(), 5_000_000);
+        // Moving money to another own account changes neither income nor spend.
+        let before = s.year_summary(2027).unwrap().total;
+        s.add_transfer(date(2027, 1, 4), "SBI", "Cash", 10_000, "")
+            .unwrap();
+        assert_eq!(s.year_summary(2027).unwrap().total, before);
     }
 
     #[test]
