@@ -191,6 +191,7 @@ const ACCOUNTS = `
         <input id="acc-open" inputmode="decimal" value="0" placeholder="Opening balance" aria-label="Opening balance" required>
         <input id="acc-date" type="date" aria-label="Opening date" required>
       </div>
+      <label class="check"><input id="acc-savings" type="checkbox"> Savings account (kept apart from spendable money)</label>
       <p class="error" id="acc-error" role="alert"></p>
       <button class="btn btn-full" type="submit">Add account</button>
     </form>
@@ -609,8 +610,11 @@ function renderHero(p, cats, spendMinor, incomeMinor, investPeriod, deltaText) {
   );
 
   // Compact wallets strip right in the hero
+  const sum = (xs) => xs.reduce((t, a) => t + a.balance_minor, 0);
+  const spend = meta.accounts.filter((a) => !a.is_savings);
+  const saved = meta.accounts.filter((a) => a.is_savings);
   const strip = [
-    h("span", { class: "muted", text: "Wallets:" }),
+    h("span", { class: "muted", text: saved.length ? `Spendable ${money(sum(spend))} · Savings ${money(sum(saved))}:` : "Wallets:" }),
     ...meta.accounts.map((a) =>
       h("button", {
         type: "button",
@@ -975,7 +979,17 @@ async function loadAccounts() {
   await fetchMeta();
   $("accounts").replaceChildren(
     ...meta.accounts.map((a) => {
-      const row = li(`${a.name} (${a.kind})`, money(a.balance_minor));
+      const row = li(`${a.name} (${a.is_savings ? "savings" : a.kind})`, money(a.balance_minor));
+      row.append(h("button", {
+        type: "button",
+        class: "link-btn",
+        text: a.is_savings ? "Not savings" : "Mark savings",
+        "aria-label": `${a.is_savings ? "Unmark" : "Mark"} ${a.name} as savings`,
+        onclick: () => guarded($("acc-error"), async () => {
+          await api("/api/money/accounts/savings", { method: "POST", json: { name: a.name, savings: !a.is_savings } });
+          await loadAccounts();
+        }),
+      }));
       row.append(h("button", {
         type: "button",
         class: "link-btn",
@@ -1018,10 +1032,12 @@ async function mountAccounts(body) {
           kind: $("acc-kind").value,
           opening: $("acc-open").value.trim(),
           opening_date: $("acc-date").value,
+          savings: $("acc-savings").checked,
         },
       });
       $("acc-name").value = "";
       $("acc-open").value = "0";
+      $("acc-savings").checked = false;
       $("acc-add-form").hidden = true;
       $("acc-add-toggle").setAttribute("aria-expanded", "false");
       loadAccounts();
