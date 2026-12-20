@@ -31,6 +31,9 @@ pub fn routes() -> Router<AppState> {
         .route("/api/money/accounts", get(accounts).post(add_account))
         .route("/api/money/accounts/opening", post(set_opening))
         .route("/api/money/accounts/savings", post(set_savings))
+        .route("/api/money/accounts/balance", post(set_balance))
+        .route("/api/money/accounts/rename", post(rename_account))
+        .route("/api/money/accounts/delete", post(delete_account))
         .route("/api/money/transfers", get(transfers).post(add_transfer))
         .route("/api/money/transfers/{id}/delete", post(delete_transfer))
         .route("/api/money/budgets", get(budgets).post(set_budget))
@@ -283,6 +286,59 @@ async fn add_account(
         if r.savings {
             s.set_account_savings(&r.name, true)?;
         }
+        Ok(json!({ "ok": true }))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct BalanceReq {
+    name: String,
+    balance: String,
+}
+
+async fn set_balance(
+    State(st): State<AppState>,
+    Json(r): Json<BalanceReq>,
+) -> Result<Json<Value>, ApiError> {
+    let balance = ledger::parse_signed_minor(&r.balance).ok_or_else(|| {
+        ApiError::new(StatusCode::BAD_REQUEST, "balance like 1500.50 (0 is fine)")
+    })?;
+    with_store(&st, move |s| {
+        s.set_balance(&r.name, balance)?;
+        Ok(json!({ "ok": true }))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct RenameReq {
+    old: String,
+    new: String,
+}
+
+async fn rename_account(
+    State(st): State<AppState>,
+    Json(r): Json<RenameReq>,
+) -> Result<Json<Value>, ApiError> {
+    with_store(&st, move |s| {
+        s.rename_account(&r.old, &r.new)?;
+        Ok(json!({ "ok": true }))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct NameReq {
+    name: String,
+}
+
+async fn delete_account(
+    State(st): State<AppState>,
+    Json(r): Json<NameReq>,
+) -> Result<Json<Value>, ApiError> {
+    with_store(&st, move |s| {
+        s.delete_account(&r.name)?;
         Ok(json!({ "ok": true }))
     })
     .await

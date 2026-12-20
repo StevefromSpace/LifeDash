@@ -308,27 +308,27 @@ function reloadActive() {
 function openingDialog(a) {
   const dlg = $("edit-dialog");
   const err = h("p", { class: "error", role: "alert" });
-  const bal = field("op-bal", `Current balance in ${a.name} (rupees)`, h("input", { inputmode: "decimal", required: true }));
+  const name = field("op-name", "Name", h("input", { required: true, maxlength: 60, autocomplete: "off" }));
+  name.lastChild.value = a.name;
+  const bal = field("op-bal", "Balance now (rupees, 0 is fine)", h("input", { inputmode: "decimal", required: true }));
   bal.lastChild.value = rupees(a.balance_minor);
-  const dt = field("op-date", "As of date (entries before this date stop counting)", h("input", { type: "date", required: true }));
-  dt.lastChild.value = isoDay(new Date());
   const form = h(
     "form",
     { class: "stack", method: "dialog" },
-    h("h2", { id: "edit-title", text: `Set ${a.name} balance` }),
-    bal, dt, err,
+    h("h2", { id: "edit-title", text: `Edit ${a.name}` }),
+    name, bal, err,
     h("div", { class: "row" },
-      h("button", { class: "btn", type: "submit", text: "Save balance" }),
+      h("button", { class: "btn", type: "submit", text: "Save" }),
       h("button", { class: "btn btn-quiet", type: "button", text: "Cancel", onclick: () => dlg.close() })),
   );
   form.onsubmit = (e) => {
     e.preventDefault();
     guarded(err, async () => {
-      await api("/api/money/accounts/opening", {
-        method: "POST",
-        json: { name: a.name, opening: bal.lastChild.value, opening_date: dt.lastChild.value },
-      });
+      const next = name.lastChild.value.trim();
+      if (next !== a.name) await api("/api/money/accounts/rename", { method: "POST", json: { old: a.name, new: next } });
+      await api("/api/money/accounts/balance", { method: "POST", json: { name: next, balance: bal.lastChild.value } });
       dlg.close();
+      await fetchMeta();
       reloadActive();
     });
   };
@@ -859,6 +859,7 @@ async function mountOverview(body) {
     e.preventDefault();
     guarded($("entry-error"), async () => {
       const raw = $("entry-amount").value.trim();
+      if (!$("entry-account").value) throw new Error("Add an account first (Money \u203a Accounts)");
       if (!raw) throw new Error("Type an amount");
       let text = raw;
       if (!raw.includes("(")) {
@@ -904,6 +905,7 @@ async function mountOverview(body) {
     e.preventDefault();
     guarded($("inc-error"), async () => {
       const raw = $("inc-amount").value.trim();
+      if (!$("inc-account").value) throw new Error("Add an account first (Money \u203a Accounts)");
       if (!raw) throw new Error("Type an amount");
       await api("/api/entry", {
         method: "POST",
@@ -984,6 +986,7 @@ async function loadAccounts() {
   if (activeTab !== "accounts") return;
   await fetchMeta();
   $("accounts").replaceChildren(
+    ...(meta.accounts.length ? [] : [h("li", { class: "muted", text: "No accounts yet. Tap + to add your bank, cash or wallet." })]),
     ...meta.accounts.map((a) =>
       h("li", { class: "acc-row" },
         h("span", { class: "acc-name" }, a.name, a.is_savings ? h("span", { class: "badge-sav", text: "Savings" }) : null,
@@ -993,8 +996,8 @@ async function loadAccounts() {
           h("button", {
             type: "button",
             class: "link-btn",
-            text: "Set balance",
-            "aria-label": `Set balance for ${a.name}`,
+            text: "Edit",
+            "aria-label": `Edit ${a.name}`,
             onclick: () => openingDialog(a),
           }),
           h("button", {
@@ -1006,6 +1009,19 @@ async function loadAccounts() {
               await api("/api/money/accounts/savings", { method: "POST", json: { name: a.name, savings: !a.is_savings } });
               await loadAccounts();
             }),
+          }),
+          h("button", {
+            type: "button",
+            class: "link-btn",
+            text: "Delete",
+            "aria-label": `Delete ${a.name}`,
+            onclick: async () => {
+              if (!(await confirmDialog(`Delete ${a.name}? Only works if nothing uses it.`))) return;
+              guarded($("acc-error"), async () => {
+                await api("/api/money/accounts/delete", { method: "POST", json: { name: a.name } });
+                await loadAccounts();
+              });
+            },
           })))),
   );
   $("cat-pills").replaceChildren(
