@@ -84,7 +84,13 @@ pub(super) fn fmt_inr(minor: i64) -> String {
         out.push(',');
     }
     out.push_str(last3);
-    format!("{}\u{20B9}{out}", if minor < 0 { "-" } else { "" })
+    let paise = minor.unsigned_abs() % 100;
+    let paise = if paise == 0 {
+        String::new()
+    } else {
+        format!(".{paise:02}")
+    };
+    format!("{}\u{20B9}{out}{paise}", if minor < 0 { "-" } else { "" })
 }
 
 #[derive(Deserialize)]
@@ -497,6 +503,12 @@ fn totals_json(t: &ledger::Totals) -> Value {
 }
 
 async fn year(State(st): State<AppState>, Query(q): Query<YearQ>) -> Result<Json<Value>, ApiError> {
+    if !(1970..=9999).contains(&q.year) {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "year must be 1970-9999",
+        ));
+    }
     with_store(&st, move |s| {
         let y = s.year_summary(q.year)?;
         // Start/closing come from real account balances (opening balance + activity), not a typed carry-over.
@@ -591,6 +603,24 @@ mod tests {
         assert_eq!(fmt_inr(123_456_700), "\u{20B9}12,34,567");
         assert_eq!(fmt_inr(-1_000_000), "-\u{20B9}10,000");
         assert_eq!(fmt_inr(10_000_000), "\u{20B9}1,00,000");
+    }
+
+    #[test]
+    fn paise_are_shown_when_not_zero() {
+        assert_eq!(fmt_inr(9_999), "\u{20B9}99.99");
+        assert_eq!(fmt_inr(-50), "-\u{20B9}0.50");
+        assert_eq!(fmt_inr(100_005), "\u{20B9}1,000.05");
+    }
+
+    #[tokio::test]
+    async fn year_rejects_out_of_range() {
+        let (_d, st) = test_state();
+        let app = routes(st);
+        for y in ["-2147483648", "0", "1969", "10000"] {
+            let (c, _) = send(&app, get(&format!("/api/money/year?year={y}"))).await;
+            assert_eq!(c.as_u16(), 400, "{y}");
+        }
+        assert_eq!(send(&app, get("/api/money/year?year=2027")).await.0, 200);
     }
 
     #[tokio::test]

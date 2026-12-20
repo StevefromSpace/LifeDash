@@ -110,7 +110,50 @@ impl Store {
         let mut xl: Xlsx<_> = Xlsx::new(Cursor::new(bytes)).map_err(bad)?;
         // Restore overwrites settings-like rows, so keep a copy of what's there first.
         self.backup_before_restore()?;
-        let tx = self.conn.transaction()?;
+        // Manual transaction: the row readers below are Store methods on this same connection.
+        self.conn.execute_batch("BEGIN")?;
+        let done = self
+            .import_rows(&mut xl)
+            .and_then(|report| self.validate_imported().map(|()| report))
+            .and_then(|report| {
+                self.conn.execute_batch("COMMIT")?;
+                Ok(report)
+            });
+        if done.is_err() {
+            // Ignore the result: if COMMIT already ended the transaction there is nothing to undo.
+            let _ = self.conn.execute_batch("ROLLBACK");
+        }
+        done
+    }
+
+    /// Read every restored row back through the real readers so a value they can't parse
+    /// (bad date, cycle, direction...) fails the import instead of breaking the app later.
+    fn validate_imported(&self) -> Result<(), WorkbookError> {
+        let all = (
+            jiff::civil::Date::constant(1, 1, 1),
+            jiff::civil::Date::constant(9999, 12, 31),
+        );
+        self.list_between(all.0, all.1).map_err(bad)?;
+        self.accounts().map_err(bad)?;
+        self.list_holdings().map_err(bad)?;
+        self.list_plans().map_err(bad)?;
+        self.people().map_err(bad)?;
+        if self
+            .list_bills()
+            .map_err(bad)?
+            .iter()
+            .any(|b| b.amount_minor <= 0)
+        {
+            return Err(bad("a bill amount must be more than zero"));
+        }
+        Ok(())
+    }
+
+    fn import_rows(
+        &self,
+        xl: &mut Xlsx<Cursor<&[u8]>>,
+    ) -> Result<Vec<(String, usize)>, WorkbookError> {
+        let tx = &self.conn;
         let mut report = Vec::new();
         for (table, replace) in SHEETS {
             let Ok(range) = xl.worksheet_range(table) else {
@@ -158,7 +201,6 @@ impl Store {
             }
             report.push((table.to_string(), n));
         }
-        tx.commit()?;
         Ok(report)
     }
 }
@@ -229,6 +271,60 @@ mod tests {
                 "table {n} is not in the backup (add to SHEETS or NOT_BACKED_UP)"
             );
         }
+    }
+
+    #[test]
+    fn import_with_unreadable_rows_rolls_back_everything() {
+        let (_d, mut s) = store();
+        let before: i64 = s
+            .conn
+            .query_row("SELECT count(*) FROM money_category", [], |r| r.get(0))
+            .unwrap();
+        let mut wb = rust_xlsxwriter::Workbook::new();
+        let c = wb.add_worksheet().set_name("money_category").unwrap();
+        c.write_string(0, 0, "name").unwrap();
+        c.write_string(1, 0, "Zzz").unwrap();
+        let ws = wb.add_worksheet().set_name("bill_item").unwrap();
+        for (i, h) in [
+            "id",
+            "name",
+            "amount_minor",
+            "category",
+            "account",
+            "cycle",
+            "cycle_n",
+            "next_due",
+            "anchor_day",
+        ]
+        .iter()
+        .enumerate()
+        {
+            ws.write_string(0, i as u16, *h).unwrap();
+        }
+        ws.write_string(1, 0, "b1").unwrap();
+        ws.write_string(1, 1, "Rent").unwrap();
+        ws.write_number(1, 2, 100.0).unwrap();
+        ws.write_string(1, 3, "Other").unwrap();
+        ws.write_string(1, 4, "SBI").unwrap();
+        ws.write_string(1, 5, "monthly").unwrap();
+        ws.write_number(1, 6, 1.0).unwrap();
+        ws.write_string(1, 7, "abc").unwrap();
+        ws.write_number(1, 8, 1.0).unwrap();
+        let bytes = wb.save_to_buffer().unwrap();
+        assert!(matches!(
+            s.import_workbook(&bytes),
+            Err(WorkbookError::Bad(_))
+        ));
+        let after: i64 = s
+            .conn
+            .query_row("SELECT count(*) FROM money_category", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(before, after);
+        let bills: i64 = s
+            .conn
+            .query_row("SELECT count(*) FROM bill_item", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(bills, 0);
     }
 
     #[test]

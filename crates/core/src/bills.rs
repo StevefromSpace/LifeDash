@@ -276,6 +276,13 @@ impl Store {
 
     pub fn update_bill(&self, id: &str, input: BillInput) -> Result<Bill, BillError> {
         let i = input.checked()?;
+        // Keep the original anchor (e.g. 31) when the due date is just that anchor clamped to a short month.
+        let anchor = match self.bill(id) {
+            Ok(old) if i.next_due.day() == old.anchor_day.min(i.next_due.days_in_month()) => {
+                old.anchor_day
+            }
+            _ => i.next_due.day(),
+        };
         let n = self.conn.execute(
             "UPDATE bill_item SET name=?2, amount_minor=?3, category=?4, account=?5, cycle=?6, \
              cycle_n=?7, next_due=?8, anchor_day=?9, end_date=?10, remind_days=?11, active=?12, \
@@ -289,7 +296,7 @@ impl Store {
                 i.cycle.kind(),
                 i.cycle.n(),
                 i.next_due.to_string(),
-                i.next_due.day(),
+                anchor,
                 i.end_date.map(|d| d.to_string()),
                 i.remind_days,
                 i.active,
@@ -344,10 +351,14 @@ impl Store {
     ) -> Result<Paid, BillError> {
         let bill = self.bill(id)?;
         let txn_id = format!("bill-{}-{due}", bill.id);
-        let exists = self
+        // Some(true) = payment was soft-deleted: re-paying revives it instead of silently skipping.
+        let was_deleted: Option<bool> = self
             .conn
-            .query_row("SELECT 1 FROM txn WHERE id=?1", [&txn_id], |_| Ok(()))
-            .is_ok();
+            .query_row("SELECT deleted FROM txn WHERE id=?1", [&txn_id], |r| {
+                r.get(0)
+            })
+            .ok();
+        let exists = was_deleted == Some(false);
         if !exists {
             if !bill.active {
                 return invalid("this bill is no longer active");
@@ -367,21 +378,28 @@ impl Store {
             if paid_today && due > paid_on {
                 return invalid("already marked paid today");
             }
-            self.insert_new(&[Txn {
-                id: txn_id,
-                account: bill.account.clone(),
-                date: paid_on,
-                amount_minor: bill.amount_minor,
-                currency: "INR".into(),
-                direction: Direction::Debit,
-                rrn: None,
-                narration: bill.name.clone(),
-                category: Some(bill.category.clone()),
-                notes: None,
-                source: Source::Manual,
-                status: Status::Confirmed,
-                line_key: None,
-            }])?;
+            if was_deleted == Some(true) {
+                self.conn.execute(
+                    "UPDATE txn SET deleted=0, date=?2, amount_minor=?3 WHERE id=?1",
+                    rusqlite::params![txn_id, paid_on.to_string(), bill.amount_minor],
+                )?;
+            } else {
+                self.insert_new(&[Txn {
+                    id: txn_id,
+                    account: bill.account.clone(),
+                    date: paid_on,
+                    amount_minor: bill.amount_minor,
+                    currency: "INR".into(),
+                    direction: Direction::Debit,
+                    rrn: None,
+                    narration: bill.name.clone(),
+                    category: Some(bill.category.clone()),
+                    notes: None,
+                    source: Source::Manual,
+                    status: Status::Confirmed,
+                    line_key: None,
+                }])?;
+            }
         }
         // Advance only the instalment that is current; a repeat for an older due date is a no-op.
         if due != bill.next_due {
@@ -573,6 +591,49 @@ mod tests {
         );
         // a made-up due date is refused and records nothing
         assert!(s.mark_bill_paid(&b.id, date(2027, 5, 5), today).is_err());
+    }
+
+    #[test]
+    fn repaying_after_deleting_the_payment_revives_it() {
+        let (_d, mut s) = store();
+        let b = s
+            .add_bill(input("Rent", Cycle::Monthly, date(2026, 12, 5)))
+            .unwrap();
+        let today = date(2026, 12, 5);
+        s.mark_bill_paid(&b.id, b.next_due, today).unwrap();
+        assert!(s.delete_txn(&format!("bill-{}-2026-12-05", b.id)).unwrap());
+        s.conn
+            .execute(
+                "UPDATE bill_item SET next_due='2026-12-05' WHERE id=?1",
+                [&b.id],
+            )
+            .unwrap();
+        let p = s.mark_bill_paid(&b.id, date(2026, 12, 5), today).unwrap();
+        assert!(p.recorded);
+        let txns = s
+            .list_between(date(2026, 12, 1), date(2026, 12, 31))
+            .unwrap();
+        assert_eq!(txns.len(), 1);
+        assert_eq!(s.bill(&b.id).unwrap().next_due, date(2027, 1, 5));
+    }
+
+    #[test]
+    fn editing_a_clamped_bill_keeps_its_anchor_day() {
+        let (_d, mut s) = store();
+        let b = s
+            .add_bill(input("Loan", Cycle::Monthly, date(2027, 1, 31)))
+            .unwrap();
+        let p = s
+            .mark_bill_paid(&b.id, b.next_due, date(2027, 1, 31))
+            .unwrap();
+        assert_eq!(p.next_due, date(2027, 2, 28));
+        let mut inp = input("Loan", Cycle::Monthly, date(2027, 2, 28));
+        inp.note = Some("edited".into());
+        s.update_bill(&b.id, inp).unwrap();
+        let p = s
+            .mark_bill_paid(&b.id, date(2027, 2, 28), date(2027, 2, 28))
+            .unwrap();
+        assert_eq!(p.next_due, date(2027, 3, 31));
     }
 
     #[test]

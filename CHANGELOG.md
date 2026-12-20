@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.6
+Money correctness fixes (no database changes; existing data opens as before).
+- Fixed: after deleting a bill's payment, paying it again recorded nothing, so Spent was too low. The payment is now restored.
+- Fixed: editing a bank debit to the Income category turned it into a credit and moved the balance by twice its amount.
+- Fixed: editing a bill due on a short month (e.g. Feb 28 for a "31st" bill) moved it to the 28th for good; it now returns to the 31st.
+- Fixed: a SIP added after the latest value no longer shows as a loss; Gain compares the value with what was invested up to that date.
+- Fixed: "Record SIPs" no longer books SIPs dated in the future.
+- `Transfer` can no longer be picked as a category in quick-add or edit (use the Transfer form); budgets can only be set for spending categories.
+- Category rename now also moves rows typed in a different case, and allows case-only renames (Pets to pets).
+- Today cards show paise (₹99.99, not ₹99); the Year page rejects absurd years instead of crashing.
+- Excel restore now checks every row inside the import and undoes everything if one is unreadable (before, a bad bill date could break Bills and Today for good). Old backups with a bill amount of 0 or less, or an unparseable date, are now refused.
+- `docs/NUMBERS.md`: "Saved this year" corrected; Invested, Value and Invest Gain added.
+
 ## 0.0.5
 - Excel backup now includes bills, IOUs, investments, gym, weight, goals, tasks, notes and reading (before, restoring lost them). A test fails if a new table is not covered.
 - A safety copy (`backups/pre-restore.db`) is made before every Excel import; the import size limit is 32 MiB and the unzip limit counts real bytes.

@@ -12,6 +12,8 @@ use crate::money::{Direction, Source, Status, Txn};
 use crate::store::{Store, StoreError};
 
 pub const INCOME: &str = "Income";
+const TRANSFER: &str = "Transfer";
+const TRANSFER_MSG: &str = "use the Transfer form to move money between your own accounts";
 pub const INVESTMENT: &str = "Investment";
 pub const SIDE_INCOME: &str = "Side income";
 pub const INCOME_SOURCES: [&str; 5] = ["Family", "Allowance", SIDE_INCOME, "Refund", "Other"];
@@ -203,7 +205,7 @@ impl Store {
         if new.contains(['(', ')']) {
             return bad("category can't contain brackets");
         }
-        if new != old && self.canonical(&new)? != new {
+        if !new.eq_ignore_ascii_case(old) && self.canonical(&new)? != new {
             return bad("that name is already a category or alias");
         }
         let exists: bool = self.conn.query_row(
@@ -222,15 +224,15 @@ impl Store {
             params![old, new],
         )?;
         tx.execute(
-            "UPDATE txn SET category=?2 WHERE category=?1",
+            "UPDATE txn SET category=?2 WHERE category=?1 COLLATE NOCASE",
             params![old, new],
         )?;
         tx.execute(
-            "UPDATE money_alias SET category=?2 WHERE category=?1",
+            "UPDATE money_alias SET category=?2 WHERE category=?1 COLLATE NOCASE",
             params![old, new],
         )?;
         tx.execute(
-            "UPDATE money_rule SET category=?2 WHERE category=?1",
+            "UPDATE money_rule SET category=?2 WHERE category=?1 COLLATE NOCASE",
             params![old, new],
         )?;
         tx.execute(
@@ -565,6 +567,9 @@ impl Store {
         let mut txns = Vec::with_capacity(parts.len());
         for p in parts {
             let category = self.canonical(&p.category)?;
+            if category.eq_ignore_ascii_case(TRANSFER) {
+                return bad(TRANSFER_MSG);
+            }
             let credit = category.eq_ignore_ascii_case(INCOME);
             txns.push(Txn {
                 id: uuid::Uuid::now_v7().to_string(),
@@ -598,15 +603,15 @@ impl Store {
 
     /// Edit date/amount/category/account/note (and income source) of a live entry.
     pub fn update_entry(&self, id: &str, u: &EntryUpdate) -> Result<(), LedgerError> {
-        let old: Option<(String, Option<String>, String)> = self
+        let old: Option<(String, Option<String>, String, String)> = self
             .conn
             .query_row(
-                "SELECT direction, category, account FROM txn WHERE id = ?1 AND deleted = 0",
+                "SELECT direction, category, account, source FROM txn WHERE id = ?1 AND deleted = 0",
                 [id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
-        let Some((old_dir, old_cat, old_account)) = old else {
+        let Some((old_dir, old_cat, old_account, old_source)) = old else {
             return Err(LedgerError::NotFound);
         };
         if u.amount_minor <= 0 {
@@ -622,13 +627,19 @@ impl Store {
         } else {
             self.account_name(&u.account)?
         };
+        let is_transfer = |c: &str| c.eq_ignore_ascii_case(TRANSFER);
+        if is_transfer(&category) && !old_cat.as_deref().is_some_and(is_transfer) {
+            return bad(TRANSFER_MSG);
+        }
         let is_income = category.eq_ignore_ascii_case(INCOME);
         let was_income = old_cat.is_some_and(|c| c.eq_ignore_ascii_case(INCOME));
         // Only an entry the app itself logged as income (it has an income source) turns back
         // into a debit; a bank credit must never flip, or the balance moves by twice its amount.
         let app_income = was_income && self.income_sources()?.contains_key(id);
+        // Bank/SMS debits keep their direction when relabelled Income (only app-logged rows flip).
+        let app_logged = matches!(old_source.as_str(), "manual" | "sheet");
         let direction = match (is_income, app_income) {
-            (true, _) => "credit",
+            (true, _) if app_logged || old_dir == "credit" => "credit",
             (false, true) => "debit",
             _ => old_dir.as_str(),
         };
@@ -666,6 +677,17 @@ impl Store {
         let category = self.canonical(category)?;
         if category.is_empty() || amount_minor < 0 {
             return bad("category and a non-negative amount are required");
+        }
+        let known: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM money_category WHERE name = ?1)",
+            [&category],
+            |r| r.get(0),
+        )?;
+        if !known
+            || ["income", "transfer", "investment"]
+                .contains(&category.to_ascii_lowercase().as_str())
+        {
+            return bad("budgets are only for spending categories");
         }
         if amount_minor == 0 {
             self.conn
@@ -1025,6 +1047,90 @@ mod tests {
         s.update_entry("bank-credit", &u).unwrap();
         let t = &s.list_between(d, d).unwrap()[0];
         assert_eq!(t.direction, Direction::Credit);
+    }
+
+    fn bank_txn(id: &str, dir: Direction, d: Date) -> Txn {
+        Txn {
+            id: id.into(),
+            account: "SBI".into(),
+            date: d,
+            amount_minor: 500,
+            currency: "INR".into(),
+            direction: dir,
+            rrn: None,
+            narration: "bank".into(),
+            category: Some("Other".into()),
+            notes: None,
+            source: Source::Statement,
+            status: Status::Confirmed,
+            line_key: None,
+        }
+    }
+
+    #[test]
+    fn bank_debit_edited_to_income_stays_a_debit() {
+        let (_d, s) = store();
+        let d = date(2027, 3, 3);
+        s.insert_txn(&bank_txn("bd", Direction::Debit, d)).unwrap();
+        let u = EntryUpdate {
+            date: d,
+            amount_minor: 500,
+            category: "Income".into(),
+            account: "SBI".into(),
+            note: None,
+            income_source: None,
+        };
+        s.update_entry("bd", &u).unwrap();
+        assert_eq!(s.list_between(d, d).unwrap()[0].direction, Direction::Debit);
+    }
+
+    #[test]
+    fn transfer_category_is_rejected_for_new_edits_but_kept_on_existing() {
+        let (_d, mut s) = store();
+        let d = date(2027, 3, 3);
+        assert!(matches!(
+            s.add_quick_entry(d, "Transfer(100)", Some("Cash"), None, None),
+            Err(LedgerError::Bad(_))
+        ));
+        s.add_quick_entry(d, "Food(100)", Some("Cash"), None, None)
+            .unwrap();
+        let id = s.list_between(d, d).unwrap()[0].id.clone();
+        let mut u = EntryUpdate {
+            date: d,
+            amount_minor: 100,
+            category: "transfer".into(),
+            account: "Cash".into(),
+            note: None,
+            income_source: None,
+        };
+        assert!(matches!(s.update_entry(&id, &u), Err(LedgerError::Bad(_))));
+        s.insert_txn(&Txn {
+            category: Some("Transfer".into()),
+            ..bank_txn("tr", Direction::Debit, d)
+        })
+        .unwrap();
+        u.category = "Transfer".into();
+        u.account = "SBI".into();
+        u.note = Some("edited".into());
+        s.update_entry("tr", &u).unwrap();
+    }
+
+    #[test]
+    fn rename_case_only_and_budget_rules() {
+        let (_d, mut s) = store();
+        s.add_category("Pets").unwrap();
+        s.add_quick_entry(date(2027, 1, 5), "Pets(120)", Some("Cash"), None, None)
+            .unwrap();
+        s.rename_category("Pets", "pets").unwrap();
+        let t = s.list_between(date(2027, 1, 1), date(2027, 1, 31)).unwrap();
+        assert_eq!(t[0].category.as_deref(), Some("pets"));
+        for bad_name in ["Income", "Transfer", "Investment", "Nonexistent"] {
+            assert!(matches!(
+                s.set_budget(bad_name, 1000),
+                Err(LedgerError::Bad(_))
+            ));
+        }
+        s.set_budget("pets", 1000).unwrap();
     }
 
     #[test]
