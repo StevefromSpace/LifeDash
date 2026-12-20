@@ -1,6 +1,6 @@
 [package]
 name = "lifedash-app"
-version = "0.0.3"
+version = "0.0.4"
 description = "LifeDash"
 authors = []
 publish = false

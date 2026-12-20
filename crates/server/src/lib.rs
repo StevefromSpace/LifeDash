@@ -164,8 +164,18 @@ fn daily_backup(store: &Store, db: &Path, today: &str) -> Result<(), Box<dyn std
     std::fs::create_dir_all(&dir)?;
     let dest = dir.join(format!("lifedash-{today}.db"));
     if !dest.exists() {
-        store.backup_into(&dest)?;
+        // Write beside, verify, then rename: a crash mid-copy must not leave a half file that
+        // counts as today's backup.
+        let tmp = dir.join(format!("lifedash-{today}.db.tmp"));
+        let _ = std::fs::remove_file(&tmp);
+        store.backup_into(&tmp)?;
+        if let Err(e) = Store::check_file(&tmp) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e.into());
+        }
+        std::fs::rename(&tmp, &dest)?;
     }
+    prune_pre_update(&dir)?;
     let mut old: Vec<PathBuf> = std::fs::read_dir(&dir)?
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| {
@@ -175,6 +185,26 @@ fn daily_backup(store: &Store, db: &Path, today: &str) -> Result<(), Box<dyn std
         .collect();
     old.sort(); // names sort by date
     for p in old.iter().rev().skip(KEEP_BACKUPS) {
+        std::fs::remove_file(p)?;
+    }
+    Ok(())
+}
+
+/// Pre-update copies kept; older ones are deleted so they don't pile up forever.
+const KEEP_PRE_UPDATE: usize = 5;
+
+fn prune_pre_update(dir: &Path) -> std::io::Result<()> {
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(dir)?
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            n.starts_with("pre-update-") && n.ends_with(".db")
+        })
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    files.sort();
+    let extra = files.len().saturating_sub(KEEP_PRE_UPDATE);
+    for (_, p) in files.into_iter().take(extra) {
         std::fs::remove_file(p)?;
     }
     Ok(())
@@ -286,6 +316,31 @@ mod tests {
             "version cannot escape the folder"
         );
         Store::open(&first).unwrap();
+    }
+
+    #[test]
+    fn prunes_old_pre_update_copies_only() {
+        let dir = tempfile::tempdir().unwrap();
+        for i in 0..(KEEP_PRE_UPDATE + 3) {
+            std::fs::write(dir.path().join(format!("pre-update-{i}.db")), b"x").unwrap();
+        }
+        std::fs::write(dir.path().join("lifedash-2027-01-01.db"), b"x").unwrap();
+        prune_pre_update(dir.path()).unwrap();
+        let n = |pre: bool| {
+            std::fs::read_dir(dir.path())
+                .unwrap()
+                .filter(|e| {
+                    e.as_ref()
+                        .unwrap()
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with("pre-update-")
+                        == pre
+                })
+                .count()
+        };
+        assert_eq!(n(true), KEEP_PRE_UPDATE);
+        assert_eq!(n(false), 1, "daily backups are untouched");
     }
 
     fn get(uri: &str, host: &str) -> Request<Body> {

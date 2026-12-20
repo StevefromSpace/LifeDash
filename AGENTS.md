@@ -8,13 +8,11 @@
 ## Owner's standing decisions (already answered; don't re-ask)
 - **Banks:**
   - SBI, Kerala Gramin Bank and Bank of Baroda for now. Multi-currency comes later (the owner lives and works in India now; may work abroad in the future while investing in India).
-  - Statement and SMS samples are pending from the owner. Kerala Gramin Bank is the priority. Remind them; don't block other work.
+  - Bank statement import (PDF/CSV) was built and then deliberately removed (2026-12-15); don't re-add it unprompted. Backup/restore is the Excel export + import.
 - **Apps:**
   - **Desktop = local website** (decided 2026-12-12): a Rust `axum` server on the laptop, bound to 127.0.0.1 (plus Tailscale later), serving the same `app/ui` in the browser. Android = Tauri v2 app (needs SMS access). Each device has a local plain SQLite DB (no encryption, by owner decision 2026-12-20), and devices sync peer-to-peer over Tailscale/LAN. A home server comes later.
   - No cloud services for user data.
-- **SMS auto-logging:**
-  - SMS creates *provisional* transactions, and statements reconcile them (`crates/core/src/reconcile.rs`).
-  - There must never be duplicates, and SMS rows are never silently deleted.
+- **SMS auto-logging (future, Android only, not built):** SMS would create transactions on the phone. There must never be duplicates, and SMS rows are never silently deleted. The old statement-reconcile code was removed.
 - **AI:** fully local, embedded via `mistralrs` behind a cargo feature. **No Ollama, and no data leaves the device.**
 - **Updates:**
   - Automatic, from GitHub Releases, with no uninstall/reinstall.

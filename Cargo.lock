@@ -2146,7 +2146,7 @@ dependencies = [
 
 [[package]]
 name = "lifedash-app"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "lifedash-core",
  "lifedash-server",
@@ -2163,7 +2163,7 @@ dependencies = [
 
 [[package]]
 name = "lifedash-core"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "calamine",
  "jiff",
@@ -2172,11 +2172,12 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "uuid",
+ "zip",
 ]
 
 [[package]]
 name = "lifedash-server"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "axum",
  "jiff",

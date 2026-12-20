@@ -26,8 +26,7 @@ LifeDash is a local-first personal life dashboard. It covers money, investments,
 | Path | What |
 |---|---|
 | `crates/core/` | Shared domain logic (`lifedash-core`) |
-| `crates/core/src/money.rs` | `Txn`, `StatementLine`, Direction/Source/Status |
-| `crates/core/src/reconcile.rs` | Matches SMS transactions against statements (RRN first, then amount ±2 days) |
+| `crates/core/src/money.rs` | `Txn`, Direction/Source/Status |
 | `crates/core/src/store.rs` | Plain SQLite store, additive migrations, backup before migrate, refuses newer DBs |
 | `crates/server/` | **Desktop = local website**: axum on 127.0.0.1:3000 serving `app/ui` (CSP, nosniff, frame-deny) |
 | `crates/core/migrations/` | `NNNN_name.sql`, additive only |
@@ -48,7 +47,7 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 ## Current status
 - **Branch:** `website-money` (PR #2, stacked on PR #1 `phase-0-core`). **Website MVP done 2026-12-13**: Today, Money, Bills/IOUs, Invest, Gym (with weight), Goals, Tasks/Notes/Reading, daily backups, Windows autostart. 62 core + 15 server tests (2026-12-14).
 - **Install/update on Windows:** `powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1` (release build to `%LOCALAPPDATA%\LifeDash\lifedash-server.exe`, scheduled task `LifeDash` at logon, hidden via `conhost --headless`). Re-run after `git pull`. UI is served from the repo's `app/ui` (path baked at build), so the repo must stay in place.
-- **Data:** `%APPDATA%\LifeDash\lifedash.db` + `lifedash.db.key`. Daily backup (hourly check) to `%APPDATA%\LifeDash\backups\lifedash-YYYY-MM-DD.db` + a key copy; keeps 14. Restore = copy a backup + key back as `lifedash.db`/`lifedash.db.key` with the server stopped.
+- **Data:** `<install folder>\data\lifedash.db` (plain SQLite, no key; falls back to `%APPDATA%\LifeDash`). Daily backup (hourly check) to `data\backups\lifedash-YYYY-MM-DD.db` (written to a `.tmp`, integrity-checked, then renamed); keeps 14, plus the last 5 `pre-update-*.db`. Restore = stop the app and copy a backup back as `lifedash.db`, or use Excel import. The installer's uninstall may remove the install folder, so export to Excel now and then.
 - Windows build no longer needs Strawberry Perl (SQLCipher/OpenSSL removed 2026-12-20).
 - **Android APK is built on GitHub, not locally** (decided 2026-12-12). Cross-compiling OpenSSL for Android on Windows needs a Unix perl + `make` (Strawberry is rejected: "Please use a perl matching the building platform"). Workflow `.github/workflows/android.yml` builds a debug arm64 APK on ubuntu and uploads artifact `lifedash-debug-apk`. Install: `gh run download -n lifedash-debug-apk` then `adb install -r <apk>`. Phone: Samsung Galaxy A16 (SM-A166P), USB debugging on. If local Android builds are ever needed: install MSYS2 (perl + make).
 - **Owner priority (2026-12-13): Money first.** Finish Money before touching other modules. Owner starts using the app **2026-12-30** to be ready for real use from **2027-01-01**.

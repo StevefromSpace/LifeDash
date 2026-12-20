@@ -19,6 +19,11 @@ jobs:
           $want = "${{ github.ref_name }}".TrimStart("v")
           $have = (Get-Content app/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           if ($want -ne $have) { throw "tag v$want does not match tauri.conf.json version $have" }
+          foreach ($f in "Cargo.toml", "app/src-tauri/Cargo.toml") {
+            if (-not (Select-String -Path $f -Pattern "^version\s*=\s*`"$want`"" -Quiet)) {
+              throw "$f version does not match tag v$want"
+            }
+          }
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       # Never publish an installer that fails the tests.

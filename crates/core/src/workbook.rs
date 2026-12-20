@@ -79,6 +79,7 @@ impl Store {
     /// Adds what is in `bytes` (an exported workbook). Returns rows added per sheet.
     /// All-or-nothing: a bad file changes nothing.
     pub fn import_workbook(&mut self, bytes: &[u8]) -> Result<Vec<(String, usize)>, WorkbookError> {
+        check_unzipped_size(bytes)?;
         let mut xl: Xlsx<_> = Xlsx::new(Cursor::new(bytes)).map_err(bad)?;
         let tx = self.conn.transaction()?;
         let mut report = Vec::new();
@@ -142,6 +143,21 @@ fn cell(d: &Data) -> Value {
         Data::Bool(b) => Value::Integer(*b as i64),
         _ => Value::Null,
     }
+}
+
+/// An xlsx is a zip; a few KB can claim gigabytes once unpacked, so check before reading it.
+const MAX_UNZIPPED: u64 = 256 * 1024 * 1024;
+
+fn check_unzipped_size(bytes: &[u8]) -> Result<(), WorkbookError> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(bad)?;
+    let mut total = 0u64;
+    for i in 0..zip.len() {
+        total = total.saturating_add(zip.by_index_raw(i).map_err(bad)?.size());
+    }
+    if total > MAX_UNZIPPED {
+        return Err(bad("workbook is too large once unpacked"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

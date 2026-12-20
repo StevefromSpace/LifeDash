@@ -7,8 +7,6 @@ use crate::ledger::LedgerError;
 use crate::store::Store;
 
 pub const TRANSFER: &str = "Transfer";
-/// Days a transfer's credit may land after (or before) its debit.
-const TRANSFER_DAYS: i64 = 2;
 const MIN_PATTERN: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,46 +55,10 @@ impl Store {
         )? == 1)
     }
 
-    /// Mark own-account transfers, then apply payee rules. Returns rows changed.
+    /// Apply payee rules to uncategorised rows. Returns rows changed. Own-account moves are
+    /// recorded as explicit transfers, never guessed from equal amounts (that hid real money).
     pub fn auto_categorise(&self) -> Result<usize, LedgerError> {
-        Ok(self.mark_transfers()? + self.apply_rules()?)
-    }
-
-    /// Uncategorised debit in one account + equal uncategorised credit in another of the
-    /// owner's accounts within `TRANSFER_DAYS` → both become Transfer. Balances don't change.
-    fn mark_transfers(&self) -> Result<usize, LedgerError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT d.id, c.id FROM txn d JOIN txn c \
-             ON c.amount_minor = d.amount_minor AND c.account <> d.account \
-             AND abs(julianday(c.date) - julianday(d.date)) <= ?1 \
-             WHERE d.deleted = 0 AND c.deleted = 0 AND d.direction = 'debit' \
-             AND c.direction = 'credit' AND d.category IS NULL AND c.category IS NULL \
-             AND d.account IN (SELECT name FROM money_account) \
-             AND c.account IN (SELECT name FROM money_account) \
-             ORDER BY d.date, d.id, abs(julianday(c.date) - julianday(d.date)), c.id",
-        )?;
-        let pairs = stmt
-            .query_map([TRANSFER_DAYS], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut used = std::collections::HashSet::new();
-        let mut n = 0;
-        for (d, c) in pairs {
-            // Each row pairs at most once, so two equal transfers stay two pairs.
-            if used.contains(&d) || used.contains(&c) {
-                continue;
-            }
-            for id in [&d, &c] {
-                n += self.conn.execute(
-                    "UPDATE txn SET category = ?2 WHERE id = ?1",
-                    params![id, TRANSFER],
-                )?;
-            }
-            used.insert(d);
-            used.insert(c);
-        }
-        Ok(n)
+        self.apply_rules()
     }
 
     fn apply_rules(&self) -> Result<usize, LedgerError> {
@@ -190,9 +152,10 @@ mod tests {
             .execute("UPDATE txn SET category='Snacks' WHERE id='mine'", [])
             .unwrap();
         s.auto_categorise().unwrap();
-        assert_eq!(cat(&s, "d1").as_deref(), Some(TRANSFER));
-        assert_eq!(cat(&s, "c1").as_deref(), Some(TRANSFER));
-        assert_eq!(cat(&s, "x"), None, "too far apart and already paired");
+        // Equal amounts across own accounts are never guessed to be a transfer.
+        assert_eq!(cat(&s, "d1"), None);
+        assert_eq!(cat(&s, "c1"), None);
+        assert_eq!(cat(&s, "x"), None);
         assert_eq!(cat(&s, "sip").as_deref(), Some("Investment"));
         assert_eq!(cat(&s, "swg"), None);
         assert_eq!(s.add_rule("swiggy", "Food").unwrap(), 1);
@@ -204,10 +167,10 @@ mod tests {
         );
         assert!(s.add_rule("ab", "Food").is_err());
         assert!(s.add_rule("abc", "Nope").is_err());
-        // Transfers are neither spend nor income; the SIP is invested.
+        // Unpaired equal amounts count as real spend/income; the SIP is invested.
         let m = s.month_totals(2026, 12).unwrap();
-        assert_eq!(m.income_minor, 900_000);
-        assert_eq!(m.spend_minor, 19_800 + 5_000);
+        assert_eq!(m.income_minor, 1_800_000);
+        assert_eq!(m.spend_minor, 900_000 + 19_800 + 5_000);
         assert_eq!(m.invested_minor, 100_000);
     }
 }

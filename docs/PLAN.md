@@ -107,7 +107,7 @@ The repo is empty (only the initial commit). The goal is a personal life dashboa
 - **Device loss**:
   - Revoke the lost device's key from the other device.
   - **Decided 2026-12-20: the database is NOT encrypted** (owner: not secret data, and a key file makes restore-from-scratch harder). Plain SQLite; any backup file just opens.
-  - Plus an encrypted backup file you can copy anywhere.
+  - Plus the Excel export and a plain backup file you can copy anywhere.
 
 ### 7. Security and safe releases ("pushing an update must not break the app or lose data")
 - **App security**:
