@@ -11,8 +11,8 @@ jobs:
     # Linux runner builds the Android APK.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
@@ -29,7 +29,7 @@ jobs:
           BIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export RANLIB_aarch64_linux_android="$BIN/llvm-ranlib" AR_aarch64_linux_android="$BIN/llvm-ar"
           cargo tauri android build --debug --target aarch64 --apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: lifedash-debug-apk
           path: app/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
