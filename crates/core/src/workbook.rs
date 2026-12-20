@@ -153,6 +153,7 @@ mod tests {
     fn store() -> (tempfile::TempDir, Store) {
         let d = tempfile::tempdir().unwrap();
         let s = Store::open(&d.path().join("t.db")).unwrap();
+        s.seed_test_accounts();
         (d, s)
     }
 

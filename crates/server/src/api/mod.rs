@@ -100,7 +100,9 @@ pub fn routes(state: AppState) -> Router {
         // Lets the app tell a running LifeDash from some other program that owns the port.
         .route(
             "/api/health",
-            axum::routing::get(|| async { Json(serde_json::json!({"app": "lifedash"})) }),
+            axum::routing::get(|| async {
+                Json(serde_json::json!({"app": "lifedash", "version": env!("CARGO_PKG_VERSION")}))
+            }),
         )
         .merge(bills::routes())
         .merge(money::routes())
@@ -133,6 +135,11 @@ pub(crate) mod test_util {
     pub fn test_state() -> (tempfile::TempDir, AppState) {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("t.db")).unwrap();
+        for (n, k) in [("SBI", "bank"), ("Cash", "cash")] {
+            store
+                .add_account(n, k, 0, jiff::civil::date(2000, 1, 1))
+                .unwrap();
+        }
         (dir, AppState::new(store))
     }
 

@@ -358,6 +358,90 @@ impl Store {
         Ok(())
     }
 
+    /// Makes the account's balance exactly `balance_minor` by moving its opening balance, so the
+    /// result is what was typed no matter which entries already exist.
+    pub fn set_balance(&self, name: &str, balance_minor: i64) -> Result<(), LedgerError> {
+        let name = self.account_name(name)?;
+        let a = self
+            .accounts()?
+            .into_iter()
+            .find(|a| a.name == name)
+            .ok_or(LedgerError::NotFound)?;
+        let Some(opening) = balance_minor
+            .checked_sub(a.balance_minor)
+            .and_then(|d| a.opening_minor.checked_add(d))
+        else {
+            return bad("amount is too large");
+        };
+        self.conn.execute(
+            "UPDATE money_account SET opening_minor = ?1 WHERE name = ?2",
+            params![opening, name],
+        )?;
+        Ok(())
+    }
+
+    /// Renames an account everywhere it is referenced by name.
+    pub fn rename_account(&mut self, old: &str, new: &str) -> Result<(), LedgerError> {
+        let old = self.account_name(old)?;
+        let new = clean_name(new, "account name")?;
+        if !old.eq_ignore_ascii_case(&new) && self.account_name(&new).is_ok() {
+            return bad("that account already exists");
+        }
+        let tx = self.conn.transaction()?;
+        for (table, col) in [
+            ("money_account", "name"),
+            ("txn", "account"),
+            ("money_transfer", "from_account"),
+            ("money_transfer", "to_account"),
+            ("bill_item", "account"),
+            ("invest_holding", "account"),
+        ] {
+            tx.execute(
+                &format!("UPDATE {table} SET {col} = ?2 WHERE {col} = ?1 COLLATE NOCASE"),
+                params![old, new],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Deletes an account that nothing uses any more (no entries, transfers, bills or holdings).
+    pub fn delete_account(&self, name: &str) -> Result<(), LedgerError> {
+        let name = self.account_name(name)?;
+        let used: i64 = self.conn.query_row(
+            "SELECT (SELECT COUNT(*) FROM txn WHERE account = ?1 COLLATE NOCASE AND deleted = 0) \
+              + (SELECT COUNT(*) FROM money_transfer WHERE deleted = 0 AND \
+                   (from_account = ?1 COLLATE NOCASE OR to_account = ?1 COLLATE NOCASE)) \
+              + (SELECT COUNT(*) FROM bill_item WHERE account = ?1 COLLATE NOCASE AND deleted = 0) \
+              + (SELECT COUNT(*) FROM invest_holding WHERE account = ?1 COLLATE NOCASE AND deleted = 0)",
+            [&name],
+            |r| r.get(0),
+        )?;
+        if used > 0 {
+            return bad(
+                "it still has entries, transfers, bills or investments; delete or move those first",
+            );
+        }
+        self.conn
+            .execute("DELETE FROM money_account WHERE name = ?1", [&name])?;
+        Ok(())
+    }
+
+    /// Test helper: the five accounts the first owner used to get seeded with.
+    #[cfg(test)]
+    pub(crate) fn seed_test_accounts(&self) {
+        let d = jiff::civil::date(2000, 1, 1);
+        for (n, k) in [
+            ("SBI", "bank"),
+            ("Bank of Baroda", "bank"),
+            ("Kerala Gramin Bank", "bank"),
+            ("Cash", "cash"),
+            ("UPI Lite", "wallet"),
+        ] {
+            self.add_account(n, k, 0, d).unwrap();
+        }
+    }
+
     /// Accounts with balance = opening + credits - debits + transfers in - transfers out,
     /// counting only activity on or after the opening date.
     pub fn accounts(&self) -> Result<Vec<Account>, LedgerError> {
@@ -691,6 +775,7 @@ mod tests {
     fn store() -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();
         let s = Store::open(&dir.path().join("t.db")).unwrap();
+        s.seed_test_accounts();
         (dir, s)
     }
 
@@ -1010,5 +1095,45 @@ mod tests {
         assert_eq!(parse_signed_minor("10027"), Some(1_002_700));
         assert_eq!(parse_signed_minor("-5.5"), Some(-550));
         assert_eq!(parse_signed_minor("--5"), None);
+    }
+
+    #[test]
+    fn set_balance_hits_any_value_including_zero() {
+        let (_d, mut s) = store();
+        s.add_quick_entry(date(2027, 1, 5), "Food(200)", Some("Cash"), None, None)
+            .unwrap();
+        for want in [0, 12_345, -500] {
+            s.set_balance("cash", want).unwrap();
+            let got = s
+                .accounts()
+                .unwrap()
+                .into_iter()
+                .find(|a| a.name == "Cash")
+                .unwrap();
+            assert_eq!(got.balance_minor, want);
+        }
+    }
+
+    #[test]
+    fn rename_follows_entries_and_delete_refuses_used_accounts() {
+        let (_d, mut s) = store();
+        s.add_quick_entry(date(2027, 1, 5), "Food(200)", Some("Cash"), None, None)
+            .unwrap();
+        s.rename_account("cash", "Wallet").unwrap();
+        assert_eq!(
+            s.list_between(date(2027, 1, 5), date(2027, 1, 5)).unwrap()[0].account,
+            "Wallet"
+        );
+        assert!(s.rename_account("Wallet", "sbi").is_err());
+        assert!(s.delete_account("Wallet").is_err());
+        s.delete_account("UPI Lite").unwrap();
+        assert!(s.account_name("UPI Lite").is_err());
+    }
+
+    #[test]
+    fn fresh_database_has_no_accounts() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(&dir.path().join("t.db")).unwrap();
+        assert!(s.accounts().unwrap().is_empty());
     }
 }

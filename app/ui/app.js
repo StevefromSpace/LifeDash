@@ -110,3 +110,5 @@ addEventListener("hashchange", () => {
   route();
 });
 route();
+
+api("/api/health").then((h) => { document.getElementById("ver").textContent = `v${h.version}`; }).catch(() => {});
