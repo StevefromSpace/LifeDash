@@ -42,10 +42,19 @@ pub fn ui_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../app/ui")))
 }
 
-/// DB file: `LIFEDASH_DB` env var, else `%APPDATA%/LifeDash/lifedash.db`.
+static DATA_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Keep all data in `dir` (the installed app uses a `data` folder inside its install folder).
+/// Call once, before `prepare`; `LIFEDASH_DB` still wins.
+pub fn set_data_dir(dir: PathBuf) {
+    let _ = DATA_DIR.set(dir);
+}
+
+/// DB file: `LIFEDASH_DB` env var, else the folder from `set_data_dir`, else `%APPDATA%/LifeDash/lifedash.db`.
 fn db_path() -> PathBuf {
     std::env::var_os("LIFEDASH_DB")
         .map(PathBuf::from)
+        .or_else(|| DATA_DIR.get().map(|d| d.join("lifedash.db")))
         .unwrap_or_else(|| {
             std::env::var_os("APPDATA")
                 .map(PathBuf::from)

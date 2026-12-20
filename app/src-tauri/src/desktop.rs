@@ -24,12 +24,40 @@ fn show<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// Installed app: keep everything (database, key, backups, web view cache) in a `data` folder inside
+/// the folder the user picked in the installer. An existing `%APPDATA%\LifeDash` database keeps being
+/// used so nobody's data moves by surprise; a read-only install folder falls back to `%APPDATA%`.
+fn portable_data_dir() -> Option<std::path::PathBuf> {
+    if cfg!(debug_assertions) || std::env::var_os("LIFEDASH_DB").is_some() {
+        return None;
+    }
+    let dir = std::env::current_exe().ok()?.parent()?.join("data");
+    let legacy = std::env::var_os("APPDATA").map(|a| {
+        std::path::PathBuf::from(a)
+            .join("LifeDash")
+            .join("lifedash.db")
+    });
+    let has_data = dir.join("lifedash.db").exists();
+    if !has_data && legacy.is_some_and(|l| l.exists()) {
+        return None;
+    }
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
 pub fn start(app: &mut App) -> Result<(), Box<dyn Error>> {
+    let portable = portable_data_dir();
+    if let Some(dir) = &portable {
+        lifedash_server::set_data_dir(dir.clone());
+    }
     let url = server_url(app)?;
-    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.parse()?))
+    let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.parse()?))
         .title("LifeDash")
-        .inner_size(1100.0, 750.0)
-        .build()?;
+        .inner_size(1100.0, 750.0);
+    if let Some(dir) = portable {
+        builder = builder.data_directory(dir.join("webview"));
+    }
+    let window = builder.build()?;
     // Closing the window hides it: the server (and so the browser option) keeps running.
     let w = window.clone();
     window.on_window_event(move |e| {

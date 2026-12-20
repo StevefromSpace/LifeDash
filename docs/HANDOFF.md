@@ -242,3 +242,8 @@ What changed (owner asked, 2026-12-15: "we are removing statement, give me somet
 - Updates: `scripts/update-windows.ps1` backs up db+exe to `%APPDATA%\LifeDash\update-backups\<stamp>` (keeps 5), `git pull --ff-only`, builds, swaps, health-checks, auto-restores on failure; `-Rollback` restores the last backup. CI guard: core test `every_past_schema_version_upgrades_and_keeps_its_data`.
 - Not done: phone auto-update (signed release APK + Obtainium or in-app prompt).
 
+
+## 2026-12-20 - Install location (user request)
+- Installer (NSIS) already has a folder-picker page (hidden only in passive/update runs, which reuse the old folder). `app/src-tauri/src/desktop.rs portable_data_dir()` now puts the DB, key, backups and the WebView2 cache (`data_directory(.. "webview")`) in `<install folder>\data` via `lifedash_server::set_data_dir`. Skipped in debug builds, when `LIFEDASH_DB` is set, or when an existing `%APPDATA%\LifeDash\lifedash.db` is found (so current users' data never moves); falls back to `%APPDATA%` if the folder is not writable.
+- Not verified on a real install: install to `C:\LifeDash`, run, check nothing is written to AppData; uninstall leaves `data\` behind. Installing under `C:\Program Files` is not writable for a per-user app, so it falls back to `%APPDATA%`.
+- Known leftovers outside the folder: installer registry keys (uninstall entry, Start Menu shortcut) and the autostart entry if enabled. Unavoidable for a Windows installer.
