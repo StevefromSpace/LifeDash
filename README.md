@@ -19,7 +19,6 @@ You can also export everything to Excel from inside the app.
 ### Something wrong?
 - Wrong number or a bug: [open an issue](https://github.com/StevefromSpace/LifeDash/issues/new) and say what you did and what you expected. Never attach bank statements or screenshots with real balances.
 - App will not start: read `startup-error.txt` in the data folder and attach it to the issue.
-- Check your download if you like: compare its SHA256 (`Get-FileHash <file>` in PowerShell) with the one in the release notes.
 
 ## Privacy
 - All data stays on your device, in the `data` folder inside the folder you chose in the installer (e.g. `C:\LifeDash\data\lifedash.db`; older installs keep `%APPDATA%\LifeDash\lifedash.db`) (plain SQLite, **not encrypted**; protect it with your Windows login / disk encryption).

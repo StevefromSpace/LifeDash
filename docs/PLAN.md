@@ -1,3 +1,5 @@
+> NOTE: bank statement import (CSV/XLS/PDF, CAS) was removed 2026-12-15. Mentions below are historical plans, not current features.
+
 # LifeDash: research and build plan
 
 ## Context
