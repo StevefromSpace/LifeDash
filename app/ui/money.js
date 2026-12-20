@@ -702,9 +702,15 @@ function renderIncome(incomes) {
         h("span", { class: "bill-name", text: t.notes || payeeGuess(t.narration) || src }),
         h("span", { class: "bill-sub", text: `${shortDate(t.date)} \u00b7 ${t.account}` }));
       const amt = h("span", { class: "amt", text: money(t.amount_minor) });
-      return h("li", { class: "bill-row inc-row", onclick: () => editDialog(t), title: "Click to edit" }, badge, info, amt);
+      return h("li", { class: "bill-row inc-row", ...clickable(() => editDialog(t)) }, badge, info, amt);
     }),
   );
+}
+
+/** Props that make a list row keyboard-operable (Enter/Space) as well as clickable. */
+function clickable(fn) {
+  return { onclick: fn, tabindex: 0, role: "button", title: "Edit",
+    onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); } } };
 }
 
 function paintCategorySelect() {
@@ -785,7 +791,7 @@ async function loadOverview() {
             h("span", { class: "bill-name", text: title }),
             h("span", { class: "bill-sub", text: `${cat} \u00b7 ${t.account} \u00b7 ${shortDate(t.date)}` }));
           const amt = h("span", { class: "amt", text: `\u2212${money(t.amount_minor)}` });
-          return h("li", { class: "bill-row mini-txn-row", onclick: () => editDialog(t), title: "Click to edit" }, dot, info, amt);
+          return h("li", { class: "bill-row mini-txn-row", ...clickable(() => editDialog(t)) }, dot, info, amt);
         })
       : [h("li", { class: "empty-hint", text: "No expenses yet \u2014 pick a category & type an amount above." })]),
   );

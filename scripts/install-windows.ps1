@@ -1,3 +1,5 @@
+# DEV ONLY: the installed app (NSIS setup) bundles its own server. Do not use this with it; it registers a
+# background server that can shadow the app. Remove that with: Unregister-ScheduledTask LifeDash
 # Builds the LifeDash website server and starts it hidden at every Windows login.
 # Run from the repo root:  powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
 # Re-run after `git pull` to update. Remove with:  Unregister-ScheduledTask LifeDash

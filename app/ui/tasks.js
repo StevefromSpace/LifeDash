@@ -17,13 +17,19 @@ const today = () => isoDay(new Date());
 let tab = "tasks";
 let filter = "today";
 
+let busy = false;
 async function post(path, json = {}) {
+  if (busy) return;
+  busy = true;
   try {
     $("tasks-error").textContent = "";
     await api(path, { method: "POST", json });
     await load();
   } catch (e) {
+    await load().catch(() => {}); // put a flipped checkbox back
     $("tasks-error").textContent = e.message;
+  } finally {
+    busy = false;
   }
 }
 
@@ -68,11 +74,18 @@ async function notesTab(body) {
   const notes = await api(`/api/notes?q=${encodeURIComponent(noteQuery)}`);
   const cards = notes.map((n) => {
     const edit = () => {
-      const t = prompt("Title", n.title);
-      if (t === null) return;
-      const b = prompt("Text (edit below)", n.body);
-      if (b === null) return;
-      post(`/api/notes/${n.id}`, { title: t, body: b, tags: n.tags, pinned: n.pinned });
+      const t = h("input", { value: n.title, maxlength: 200, "aria-label": "Title" });
+      const b = h("textarea", { rows: 8, maxlength: 50000, "aria-label": "Note body" });
+      b.value = n.body;
+      const dlg = h("dialog", { class: "confirm-dialog", "aria-label": "Edit note" });
+      const cancel = h("button", { class: "btn btn-quiet", type: "button" }, "Cancel");
+      cancel.addEventListener("click", () => dlg.close());
+      dlg.addEventListener("close", () => dlg.remove());
+      dlg.append(h("form", { class: "stack", method: "dialog", onsubmit: () =>
+        post(`/api/notes/${n.id}`, { title: t.value, body: b.value, tags: n.tags, pinned: n.pinned }) },
+        t, b, cancel, h("button", { class: "btn", type: "submit" }, "Save")));
+      document.body.append(dlg);
+      dlg.showModal();
     };
     return h("article", { class: "card" },
       h("h3", {}, (n.pinned ? "\u{1F4CC} " : "") + n.title),

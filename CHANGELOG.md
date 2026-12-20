@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.5
+- Excel backup now includes bills, IOUs, investments, gym, weight, goals, tasks, notes and reading (before, restoring lost them). A test fails if a new table is not covered.
+- A safety copy (`backups/pre-restore.db`) is made before every Excel import; the import size limit is 32 MiB and the unzip limit counts real bytes.
+- The app refuses to open next to an older background server and says how to remove it.
+- Double-tapping Log/Add can no longer post twice; failed task toggles reset; notes edit in a dialog (keeps line breaks); money rows work from the keyboard.
+- A notice appears once if two databases exist (install folder and AppData).
+- CI and release run the UI tests; release actions are pinned to commit SHAs; the old PowerShell scripts are marked dev-only.
+
 ## 0.0.4
 - Fixed: changing the category of a bank credit could turn it into a debit and move the balance by twice its amount.
 - Equal-amount debits and credits across your accounts are no longer auto-labelled Transfer (it could hide real money); use the Transfer entry.
