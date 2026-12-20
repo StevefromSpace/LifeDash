@@ -1,0 +1,44 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "lifedash",
+  "version": "0.0.1",
+  "identifier": "com.lifedash.app",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFDODhBOTQzRUIwQUY4NzkKUldSNStBcnJRNm1Jck9rekFRSTdQMXBWeXptdWFZejd0NlhONnhLcDAyTmJMdnZTRUxwb3VuWVYK",
+      "endpoints": [
+        "https://github.com/StevefromSpace/LifeDash/releases/latest/download/latest.json"
+      ],
+      "windows": { "installMode": "passive" }
+    }
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "android": {
+      "debugApplicationIdSuffix": ".debug"
+    },
+    "resources": {
+      "../ui": "ui"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+[package]
+name = "lifedash-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+axum = "0.8.9"
+jiff = { version = "1.1.1", features = ["serde"] }
+lifedash-core = { version = "0.0.1", path = "../core" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net"] }
+uuid = { version = "1.29.3", features = ["v7"] }
+tower-http = { version = "0.7.1", features = ["fs", "set-header"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tower = { version = "0.5.3", features = ["util"] }

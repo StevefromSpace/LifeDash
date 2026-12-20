@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#fbf8ff">
+  <title>LifeDash</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/space-grotesk-700.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#view">Skip to content</a>
+
+  <nav class="nav" aria-label="Primary">
+    <a class="nav-logo" href="#/today">LifeDash</a>
+    <ul class="nav-list" id="nav-list"></ul>
+  </nav>
+
+  <div class="shell">
+    <form class="quick" id="quick" autocomplete="off">
+      <label class="visually-hidden" for="quick-text">Log something</label>
+      <input id="quick-text" name="q" enterkeyhint="send" placeholder="198 food swiggy, 70.4kg, todo pay rent tomorrow" aria-describedby="quick-msg">
+      <button class="btn" type="submit">Log</button>
+      <p class="quick-msg" id="quick-msg" role="status" aria-live="polite"></p>
+    </form>
+    <main id="view" tabindex="-1"></main>
+  </div>
+</body>
+</html>
