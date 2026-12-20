@@ -52,12 +52,15 @@ pub struct Position {
     pub invested_minor: i64,
     pub units_milli: i64,
     pub value: Option<(Date, i64)>,
+    /// Contributions dated on or before the value's date: the baseline the value is compared with,
+    /// so a SIP paid after the value was entered doesn't show up as a loss.
+    pub invested_at_value_minor: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Totals {
     pub invested_minor: i64,
-    /// Invested amount of only those holdings that have a value entry (the gain baseline).
+    /// Invested amount (up to each value's date) of only those holdings that have a value entry: the gain baseline.
     pub valued_invested_minor: i64,
     pub value_minor: i64,
     pub gain_minor: i64,
@@ -294,6 +297,9 @@ impl Store {
                 continue;
             }
             let date = sip_date_in_month(today.year(), today.month(), h.sip_day).unwrap_or(today);
+            if date > today {
+                continue; // not due yet: recorded on its day, never in the future
+            }
             insert_contribution(&tx, h, date, h.sip_minor, None, Some(&month))?;
             added += 1;
         }
@@ -400,17 +406,32 @@ impl Store {
             let (k, d, v) = r?;
             latest.insert(k, (parse_date(d)?, v));
         }
+        let mut by_date: HashMap<String, Vec<(String, i64)>> = HashMap::new();
+        let mut stmt = self
+            .conn
+            .prepare("SELECT holding_id, date, amount_minor FROM invest_contrib WHERE deleted=0")?;
+        for r in stmt.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))? {
+            let (k, v): (String, (String, i64)) = r?;
+            by_date.entry(k).or_default().push(v);
+        }
         Ok(self
             .list_holdings()?
             .into_iter()
             .map(|h| {
                 let (invested_minor, units_milli) = sums.get(&h.id).copied().unwrap_or((0, 0));
                 let value = latest.get(&h.id).copied();
+                let invested_at_value_minor = value.map_or(0, |(vd, _)| {
+                    let cutoff = vd.to_string(); // ISO dates compare correctly as text
+                    by_date.get(&h.id).map_or(0, |v| {
+                        v.iter().filter(|(d, _)| *d <= cutoff).map(|(_, a)| a).sum()
+                    })
+                });
                 Position {
                     holding: h,
                     invested_minor,
                     units_milli,
                     value,
+                    invested_at_value_minor,
                 }
             })
             .collect())
@@ -494,7 +515,7 @@ impl Store {
 fn totals_of(positions: &[Position]) -> Totals {
     let invested_minor = positions.iter().map(|p| p.invested_minor).sum();
     let valued: Vec<_> = positions.iter().filter(|p| p.value.is_some()).collect();
-    let valued_invested_minor: i64 = valued.iter().map(|p| p.invested_minor).sum();
+    let valued_invested_minor: i64 = valued.iter().map(|p| p.invested_at_value_minor).sum();
     let value_minor: i64 = valued.iter().filter_map(|p| p.value.map(|v| v.1)).sum();
     let gain_minor = value_minor - valued_invested_minor;
     Totals {
@@ -573,16 +594,39 @@ mod tests {
         let a = s.add_holding(&fund("A", 100_000, 31, "active")).unwrap();
         s.add_holding(&fund("B", 50_000, 5, "paused")).unwrap();
         s.add_holding(&fund("C", 0, 5, "active")).unwrap();
-        assert_eq!(s.record_month_sips(date(2026, 2, 10)).unwrap(), 1);
-        assert_eq!(s.record_month_sips(date(2026, 2, 20)).unwrap(), 0);
+        assert_eq!(s.record_month_sips(date(2026, 2, 28)).unwrap(), 1);
+        assert_eq!(s.record_month_sips(date(2026, 2, 28)).unwrap(), 0);
         let cs = s.list_contributions(&a).unwrap();
         assert_eq!(cs[0].date, date(2026, 2, 28)); // day 31 clamped
-        assert_eq!(s.record_month_sips(date(2026, 3, 1)).unwrap(), 1);
+        assert_eq!(s.record_month_sips(date(2026, 3, 31)).unwrap(), 1);
         // deleting the month's SIP lets it be recorded again
         s.delete_contribution(&s.list_contributions(&a).unwrap()[0].id.clone())
             .unwrap();
-        assert_eq!(s.record_month_sips(date(2026, 3, 2)).unwrap(), 1);
+        assert_eq!(s.record_month_sips(date(2026, 3, 31)).unwrap(), 1);
         assert_eq!(live_txns(&s).len(), 2);
+    }
+
+    #[test]
+    fn sips_are_not_recorded_before_their_day() {
+        let (_d, mut s) = store();
+        s.add_holding(&fund("A", 100_000, 25, "active")).unwrap();
+        assert_eq!(s.record_month_sips(date(2026, 12, 5)).unwrap(), 0);
+        assert_eq!(live_txns(&s).len(), 0);
+        assert_eq!(s.record_month_sips(date(2026, 12, 25)).unwrap(), 1);
+    }
+
+    #[test]
+    fn later_sip_does_not_count_against_an_earlier_value() {
+        let (_d, mut s) = store();
+        let a = s.add_holding(&fund("A", 0, 1, "active")).unwrap();
+        s.add_contribution(&a, date(2026, 11, 1), 1_000_000, None)
+            .unwrap();
+        s.add_value(&a, date(2026, 12, 1), 1_000_000).unwrap();
+        s.add_contribution(&a, date(2026, 12, 15), 500_000, None)
+            .unwrap();
+        let t = s.totals().unwrap();
+        assert_eq!(t.invested_minor, 1_500_000);
+        assert_eq!((t.valued_invested_minor, t.gain_minor), (1_000_000, 0));
     }
 
     #[test]
