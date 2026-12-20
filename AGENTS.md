@@ -23,6 +23,7 @@
 
 ## Non-negotiable engineering rules (production app)
 - Treat this as a **production** app holding real financial and health data. Nothing may break between updates, and no data may be lost.
+  - **This holds for every update, minor and major, with no exceptions.** Existing databases must open and keep all their data after any release. Never rename or drop columns/tables or change the meaning of stored values; add new ones and migrate forward. A release that cannot guarantee this does not ship, and a test that opens a database from the previous release belongs in the PR.
 - **Branches + PRs only.** `main` is protected (admins included). CI must pass: the `check`, `supply-chain` (cargo-deny + audit) and `secrets` (gitleaks) jobs.
 - **Migrations:**
   - Additive-only, never edited after release.
