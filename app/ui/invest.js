@@ -73,6 +73,7 @@ const BODY = `
 </div>`;
 
 const toPaise = (rupees) => scaled(rupees, 2);
+const fromPaise = (p) => String(p / 100);
 const toMilli = (units) => scaled(units, 3);
 const pct = (bp) => `${bp < 0 ? "-" : "+"}${Math.floor(Math.abs(bp) / 100)}.${String(Math.abs(bp) % 100).padStart(2, "0")}%`;
 
@@ -101,14 +102,134 @@ function fillSelect(sel, options, keep) {
   if (prev && options.some(([v]) => v === prev)) sel.value = prev;
 }
 
+let accountOptions = [["", "(None)"]];
+
 async function act(errId, fn) {
   $(errId).textContent = "";
   try {
     await fn();
     await load();
+    return true;
   } catch (err) {
     $(errId).textContent = err.message;
+    return false;
   }
+}
+
+function fieldRow(labelText, control) {
+  const wrap = el("label", labelText, "field");
+  wrap.append(control);
+  return wrap;
+}
+
+function openEditHolding(h) {
+  const dlg = el("dialog", undefined, "edit-dialog");
+  dlg.setAttribute("aria-labelledby", "edit-h-title");
+  const title = el("h3", `Edit ${h.name}`);
+  title.id = "edit-h-title";
+
+  const nameIn = el("input");
+  nameIn.maxLength = 100;
+  nameIn.required = true;
+  nameIn.value = h.name;
+
+  const kindSel = el("select");
+  fillSelect(kindSel, Object.entries(KINDS));
+  kindSel.value = h.kind;
+
+  const sipIn = el("input");
+  sipIn.type = "number";
+  sipIn.min = "0";
+  sipIn.step = "0.01";
+  sipIn.inputMode = "decimal";
+  sipIn.value = fromPaise(h.sip_minor);
+
+  const dayIn = el("input");
+  dayIn.type = "number";
+  dayIn.min = "1";
+  dayIn.max = "31";
+  dayIn.value = String(h.sip_day || 1);
+
+  const statusSel = el("select");
+  fillSelect(statusSel, STATUSES.map((s) => [s, s]));
+  statusSel.value = h.status;
+
+  const accOpts = h.account && !accountOptions.some(([v]) => v === h.account)
+    ? [...accountOptions, [h.account, h.account]]
+    : accountOptions;
+  const accSel = el("select");
+  fillSelect(accSel, accOpts);
+  accSel.value = h.account || "";
+
+  const noteIn = el("input");
+  noteIn.maxLength = 200;
+  noteIn.value = h.note || "";
+
+  const errEl = el("p", "", "error");
+  errEl.setAttribute("role", "alert");
+
+  const saveBtn = el("button", "Save", "btn");
+  saveBtn.type = "submit";
+  const cancelBtn = el("button", "Cancel", "btn btn-quiet");
+  cancelBtn.type = "button";
+  const actions = el("div", undefined, "row");
+  actions.append(saveBtn, cancelBtn);
+
+  const form = el("form", undefined, "stack");
+  form.append(
+    title,
+    fieldRow("Name", nameIn),
+    fieldRow("Type", kindSel),
+    fieldRow("SIP amount (₹, 0 for none)", sipIn),
+    fieldRow("SIP day of month", dayIn),
+    fieldRow("Status", statusSel),
+    fieldRow("Debit account", accSel),
+    fieldRow("Platform / folio note", noteIn),
+    errEl,
+    actions,
+  );
+
+  const close = () => {
+    dlg.close();
+    dlg.remove();
+  };
+  cancelBtn.onclick = close;
+  dlg.oncancel = () => dlg.remove();
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (saveBtn.disabled) return;
+    saveBtn.disabled = true;
+    cancelBtn.disabled = true;
+    errEl.textContent = "";
+    try {
+      const ok = await act("inv-msg", async () => {
+        const sipMinor = toPaise(sipIn.value || 0);
+        if (Number.isNaN(sipMinor) || sipMinor < 0) throw new Error("Invalid SIP amount");
+        await api(`/api/invest/holdings/${encodeURIComponent(h.id)}`, {
+          method: "POST",
+          json: {
+            name: nameIn.value,
+            kind: kindSel.value,
+            note: noteIn.value,
+            sip_minor: sipMinor,
+            sip_day: Number(dayIn.value) || 1,
+            status: statusSel.value,
+            account: accSel.value,
+          },
+        });
+      });
+      if (ok) close();
+      else errEl.textContent = $("inv-msg").textContent;
+    } finally {
+      saveBtn.disabled = false;
+      cancelBtn.disabled = false;
+    }
+  };
+
+  dlg.append(form);
+  document.body.append(dlg);
+  dlg.showModal();
+  nameIn.focus();
 }
 
 function holdingRow(h) {
@@ -121,11 +242,33 @@ function holdingRow(h) {
   sel.setAttribute("aria-label", `Status of ${h.name}`);
   fillSelect(sel, STATUSES.map((s) => [s, s]));
   sel.value = h.status;
-  sel.onchange = () => act("inv-msg", () => api(`/api/invest/holdings/${encodeURIComponent(h.id)}`, {
-    method: "POST",
-    json: { name: h.name, kind: h.kind, note: h.note, sip_minor: h.sip_minor, sip_day: h.sip_day, status: sel.value, account: h.account },
-  }));
-  li.append(sel);
+  sel.onchange = async () => {
+    sel.disabled = true;
+    try {
+      await act("inv-msg", () => api(`/api/invest/holdings/${encodeURIComponent(h.id)}`, {
+        method: "POST",
+        json: { name: h.name, kind: h.kind, note: h.note, sip_minor: h.sip_minor, sip_day: h.sip_day, status: sel.value, account: h.account },
+      }));
+    } finally {
+      sel.disabled = false;
+    }
+  };
+  const editBtn = button("Edit", `Edit ${h.name}`, () => openEditHolding(h));
+  const delBtn = button("Delete", `Delete ${h.name}`, async () => {
+    if (delBtn.disabled) return;
+    if (!await confirmDialog(`Delete ${h.name}? This also removes its contributions, value history, plans and their money entries. Set status to stopped instead to keep history.`)) return;
+    delBtn.disabled = true;
+    editBtn.disabled = true;
+    try {
+      await act("inv-msg", () => api(`/api/invest/holdings/${encodeURIComponent(h.id)}/delete`, { method: "POST", json: {} }));
+    } finally {
+      delBtn.disabled = false;
+      editBtn.disabled = false;
+    }
+  });
+  const actions = el("div", undefined, "actions");
+  actions.append(sel, editBtn, delBtn);
+  li.append(actions);
   if (h.note || h.account) li.append(el("span", [h.account && `Account: ${h.account}`, h.note].filter(Boolean).join(" · "), "note"));
   return li;
 }
@@ -147,7 +290,8 @@ async function loadContribs() {
 
 async function load() {
   const [o, accs] = await Promise.all([api("/api/invest/overview"), api("/api/money/accounts")]);
-  fillSelect($("n-account"), [["", "(None)"], ...accs.map((a) => [a.name, a.name])], true);
+  accountOptions = [["", "(None)"], ...accs.map((a) => [a.name, a.name])];
+  fillSelect($("n-account"), accountOptions, true);
   const t = o.totals;
   $("inv-invested").textContent = money(t.invested_minor);
   $("inv-gain").textContent = t.value_minor || t.valued_invested_minor
