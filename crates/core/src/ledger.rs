@@ -624,7 +624,10 @@ impl Store {
         };
         let is_income = category.eq_ignore_ascii_case(INCOME);
         let was_income = old_cat.is_some_and(|c| c.eq_ignore_ascii_case(INCOME));
-        let direction = match (is_income, was_income) {
+        // Only an entry the app itself logged as income (it has an income source) turns back
+        // into a debit; a bank credit must never flip, or the balance moves by twice its amount.
+        let app_income = was_income && self.income_sources()?.contains_key(id);
+        let direction = match (is_income, app_income) {
             (true, _) => "credit",
             (false, true) => "debit",
             _ => old_dir.as_str(),
@@ -989,6 +992,39 @@ mod tests {
             s.update_entry("zz", &u),
             Err(LedgerError::NotFound)
         ));
+    }
+
+    #[test]
+    fn editing_a_bank_credit_category_keeps_it_a_credit() {
+        let (_d, s) = store();
+        let d = date(2027, 3, 3);
+        s.insert_txn(&Txn {
+            id: "bank-credit".into(),
+            account: "SBI".into(),
+            date: d,
+            amount_minor: 500_000,
+            currency: "INR".into(),
+            direction: Direction::Credit,
+            rrn: None,
+            narration: "NEFT".into(),
+            category: Some("Income".into()),
+            notes: None,
+            source: Source::Statement,
+            status: Status::Confirmed,
+            line_key: None,
+        })
+        .unwrap();
+        let u = EntryUpdate {
+            date: d,
+            amount_minor: 500_000,
+            category: "Refund".into(),
+            account: "SBI".into(),
+            note: None,
+            income_source: None,
+        };
+        s.update_entry("bank-credit", &u).unwrap();
+        let t = &s.list_between(d, d).unwrap()[0];
+        assert_eq!(t.direction, Direction::Credit);
     }
 
     #[test]

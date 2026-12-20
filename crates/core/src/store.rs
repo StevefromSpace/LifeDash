@@ -244,6 +244,17 @@ impl Store {
             .execute("VACUUM INTO ?1", [dest.to_string_lossy()])?;
         Ok(())
     }
+
+    /// Opens the DB file at `path` read-only and runs SQLite's integrity check on it.
+    pub fn check_file(path: &Path) -> Result<(), StoreError> {
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let res: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+        if res == "ok" {
+            Ok(())
+        } else {
+            Err(StoreError::Corrupt(format!("integrity check: {res}")))
+        }
+    }
 }
 
 fn migrate(conn: &mut Connection, path: &Path, migrations: &[&str]) -> Result<(), StoreError> {

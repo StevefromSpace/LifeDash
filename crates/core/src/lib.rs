@@ -12,7 +12,6 @@ pub mod money;
 pub mod notes;
 pub mod plan;
 pub mod reading;
-pub mod reconcile;
 pub mod rules;
 pub mod store;
 pub mod tasks;

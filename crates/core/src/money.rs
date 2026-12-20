@@ -46,25 +46,3 @@ pub struct Txn {
     /// Dedupe key of the statement line this txn is backed by.
     pub line_key: Option<String>,
 }
-
-/// One parsed line from a bank statement.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StatementLine {
-    pub account: String,
-    pub date: Date,
-    pub amount_minor: i64,
-    pub currency: String,
-    pub direction: Direction,
-    pub rrn: Option<String>,
-    pub narration: String,
-}
-
-impl StatementLine {
-    /// Stable key so re-importing the same statement is a no-op.
-    pub fn key(&self) -> String {
-        format!(
-            "{}|{}|{}|{:?}|{}",
-            self.account, self.date, self.amount_minor, self.direction, self.narration
-        )
-    }
-}
