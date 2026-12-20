@@ -1,9 +1,11 @@
-# AGENTS.md: instructions for AI coding agents (Codex, Claude, etc.)
+# AGENTS.md: instructions for AI coding agents (Codex, Claude, Antigravity, etc.)
 
 **Read these first, in this order. Do not ask the owner things these files already answer.**
 1. `docs/HANDOFF.md`: the current status, next steps and log. This is the living source of truth.
 2. `docs/PLAN.md`: the approved product plan, research, architecture and timeline. Every decision there is already made.
 3. `docs/sync-design.md`: the sync protocol to implement.
+
+**Roles and how Antigravity is run (`agy -p ... --mode accept-edits`): see "Who is doing what" in `docs/HANDOFF.md`.** Antigravity is the default worker for `app/ui` polish and docs; Claude reviews and merges.
 
 ## Owner's standing decisions (already answered; don't re-ask)
 - **Banks:**
