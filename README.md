@@ -32,3 +32,7 @@ You can also export everything to Excel from inside the app.
 
 ## Development
 See `AGENTS.md` and `docs/HANDOFF.md`.
+
+## License
+
+Copyright (c) 2026 SteveX LLC. All rights reserved. Public for viewing only; see [LICENSE](LICENSE).
