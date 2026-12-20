@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.7
+No database changes; existing data opens as before.
+- Today page redesigned: numbers are a compact grid of module cards (details on hover), then the timeline and a smaller calendar, all aligned and fitting one screen.
+- Investments: holdings can now be edited (name, type, SIP amount and day, status, debit account, note) and deleted. Delete asks first and also removes the holding's contributions, values, plans and their money entries; set status to stopped to keep history.
+
 ## 0.0.6
 Money correctness fixes (no database changes; existing data opens as before).
 - Fixed: after deleting a bill's payment, paying it again recorded nothing, so Spent was too low. The payment is now restored.

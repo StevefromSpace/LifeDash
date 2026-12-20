@@ -19,6 +19,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/invest/overview", get(overview))
         .route("/api/invest/holdings", post(add_holding))
         .route("/api/invest/holdings/{id}", post(update_holding))
+        .route("/api/invest/holdings/{id}/delete", post(delete_holding))
         .route(
             "/api/invest/holdings/{id}/contributions",
             get(contributions),
@@ -162,6 +163,18 @@ async fn update_holding(
     let h = req.into_holding(id)?;
     with_store(&st, move |s| {
         s.update_holding(&h)?
+            .then(|| json!({ "ok": true }))
+            .ok_or_else(|| not_found("holding"))
+    })
+    .await
+}
+
+async fn delete_holding(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    with_store(&st, move |s| {
+        s.delete_holding(&id)?
             .then(|| json!({ "ok": true }))
             .ok_or_else(|| not_found("holding"))
     })

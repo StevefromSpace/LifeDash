@@ -211,6 +211,31 @@ impl Store {
         )? == 1)
     }
 
+    /// Soft-delete a holding with its contributions, values, plans and the mirrored txns,
+    /// atomically. False if not found.
+    pub fn delete_holding(&mut self, id: &str) -> Result<bool, StoreError> {
+        let tx = self.conn.transaction()?;
+        let n = tx.execute(
+            "UPDATE invest_holding SET deleted=1 WHERE id=?1 AND deleted=0",
+            [id],
+        )?;
+        if n == 1 {
+            tx.execute(
+                "UPDATE txn SET deleted=1 WHERE id IN \
+                 (SELECT 'invest:' || id FROM invest_contrib WHERE holding_id=?1)",
+                [id],
+            )?;
+            for table in ["invest_contrib", "invest_value", "invest_plan"] {
+                tx.execute(
+                    &format!("UPDATE {table} SET deleted=1 WHERE holding_id=?1"),
+                    [id],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(n == 1)
+    }
+
     pub fn list_holdings(&self) -> Result<Vec<Holding>, StoreError> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {HOLDING_COLS} FROM invest_holding WHERE deleted=0 ORDER BY name, id"
@@ -554,6 +579,35 @@ mod tests {
 
     fn live_txns(s: &Store) -> Vec<crate::money::Txn> {
         s.list_between(date(2000, 1, 1), date(2100, 1, 1)).unwrap()
+    }
+
+    #[test]
+    fn deleting_a_holding_removes_it_its_history_and_money_entries() {
+        let (_d, mut s) = store();
+        let h = s
+            .add_holding(&fund("HDFC Mid Cap", 100_000, 5, "active"))
+            .unwrap();
+        let keep = s.add_holding(&fund("Nifty 50", 0, 1, "active")).unwrap();
+        s.add_contribution(&h, date(2026, 12, 5), 100_000, None)
+            .unwrap();
+        s.add_contribution(&keep, date(2026, 12, 6), 50_000, None)
+            .unwrap();
+        s.add_value(&h, date(2026, 12, 7), 120_000).unwrap();
+
+        assert!(s.delete_holding(&h).unwrap());
+        assert!(!s.delete_holding(&h).unwrap());
+        assert!(!s.delete_holding("nope").unwrap());
+        let ids: Vec<_> = s
+            .list_holdings()
+            .unwrap()
+            .into_iter()
+            .map(|x| x.id)
+            .collect();
+        assert_eq!(ids, vec![keep.clone()]);
+        assert_eq!(live_txns(&s).len(), 1);
+        assert_eq!(s.totals().unwrap().invested_minor, 50_000);
+        // a deleted fund is not revived by the monthly SIP run
+        assert_eq!(s.record_month_sips(date(2026, 12, 28)).unwrap(), 0);
     }
 
     #[test]

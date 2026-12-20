@@ -30,7 +30,7 @@ const addDays = (iso, n) => {
 
 export async function render(view) {
   const today = isoDay(new Date());
-  const header = el("header", "topbar");
+  const header = el("header", "topbar today-topbar");
   header.append(el("h1", "brand", longDate(today, { weekday: "long", day: "numeric", month: "long" })));
   const reset = el("button", "chip", "Reset view");
   reset.type = "button";
@@ -38,57 +38,72 @@ export async function render(view) {
   header.append(reset);
   const timeline = el("section", "timeline");
   timeline.setAttribute("aria-labelledby", "tl-title");
-  const side = el("div", "today-side");
+  const numbers = el("section", "today-numbers");
+  numbers.setAttribute("aria-label", "Numbers");
+  const main = el("div", "today-main");
   const layout = el("div", "today-layout");
-  layout.append(timeline, side);
+  layout.append(numbers, main);
   view.replaceChildren(header, layout);
 
   const results = await Promise.allSettled(SOURCES.map((s) => api(`${s.path}?date=${today}`)));
   const due = [];
-  const tiles = el("div", "today-tiles");
+  const mods = el("div", "today-mods");
   results.forEach((r, i) => {
     const src = SOURCES[i];
     if (r.status === "rejected") {
-      tiles.append(tile(src, src.label, "—", `Couldn't load: ${r.reason.message}`, true));
+      mods.append(moduleGroup(src, [{ title: src.label, value: "—", detail: `Couldn't load: ${r.reason.message}`, failed: true }]));
       return;
     }
-    for (const c of r.value.cards || []) tiles.append(tile(src, c.title, c.value, c.detail));
+    const cards = r.value.cards || [];
+    if (cards.length) mods.append(moduleGroup(src, cards));
     for (const d of r.value.due || []) due.push({ ...d, src });
   });
   due.sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
 
-  const numbers = el("section", "card today-numbers");
-  numbers.setAttribute("aria-label", "Numbers");
-  numbers.append(tiles);
+  numbers.append(mods);
   let pickedDay = null;
   let calReset = () => {};
+  let calMark = () => {};
   const syncReset = (atHomeMonth) => {
     reset.hidden = atHomeMonth && pickedDay === null;
   };
   const showDay = (day) => {
     pickedDay = day;
     drawTimeline(timeline, today, due, day, showDay);
+    calMark(day);
     syncReset(cal.isHomeMonth());
   };
   const cal = calendar(today, due, showDay, (atHome) => syncReset(atHome));
   calReset = cal.reset;
+  calMark = cal.setSelected;
   reset.addEventListener("click", () => {
     pickedDay = null;
     calReset();
+    calMark(null);
     drawTimeline(timeline, today, due, null, showDay);
     syncReset(true);
   });
-  side.append(numbers, cal);
+  main.append(timeline, cal);
   showDay(null);
 }
 
-function tile(src, title, value, detail, failed = false) {
-  const t = el("a", "today-tile");
-  t.href = src.hash;
-  t.dataset.area = src.area;
-  t.append(el("span", "today-tile-title", title), el("strong", "today-value", value));
-  if (detail) t.append(el("span", failed ? "error today-detail" : "today-detail", detail));
-  return t;
+function moduleGroup(src, cards) {
+  const link = el("a", "today-mod");
+  link.href = src.hash;
+  link.dataset.area = src.area;
+  link.append(el("span", "today-mod-label", src.label));
+  const rows = el("div", "today-rows");
+  for (const c of cards) {
+    const row = el("div", "today-row");
+    if (c.detail && !c.failed) row.title = c.detail;
+    const main = el("div", "today-row-main");
+    main.append(el("span", "today-row-title", c.title), el("strong", "today-row-val", c.value));
+    row.append(main);
+    if (c.failed) row.append(el("span", c.failed ? "error today-row-detail" : "today-row-detail", c.detail));
+    rows.append(row);
+  }
+  link.append(rows);
+  return link;
 }
 
 /** Groups due items into the timeline. `day` shows a single calendar day instead. */
@@ -133,7 +148,7 @@ function group(label, items, today, empty, mark = "") {
 }
 
 function calendar(today, due, onPick, onMonthChange) {
-  const card = el("section", "card");
+  const card = el("section", "card today-cal-card");
   card.setAttribute("aria-labelledby", "td-cal-title");
   const head = el("div", "today-cal-head");
   const title = el("h2", null);
@@ -153,7 +168,14 @@ function calendar(today, due, onPick, onMonthChange) {
   const [homeY, homeM] = today.split("-").map(Number);
   let y = homeY;
   let m = homeM;
+  let selectedDay = null;
   const isHomeMonth = () => y === homeY && m === homeM;
+  const syncSelected = () => {
+    for (const b of cells.querySelectorAll(".today-cal-day")) {
+      if (b.dataset.day === selectedDay) b.setAttribute("aria-pressed", "true");
+      else b.removeAttribute("aria-pressed");
+    }
+  };
   const draw = () => {
     title.textContent = new Date(y, m - 1, 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
     cells.replaceChildren();
@@ -166,7 +188,9 @@ function calendar(today, due, onPick, onMonthChange) {
       const n = counts.get(iso) || 0;
       const b = el("button", "today-cal-day", String(d));
       b.type = "button";
+      b.dataset.day = iso;
       if (iso === today) b.setAttribute("aria-current", "date");
+      if (iso === selectedDay) b.setAttribute("aria-pressed", "true");
       if (n) b.dataset.due = String(n);
       b.setAttribute("aria-label", `${longDate(iso)}${n ? `, ${n} due` : ""}`);
       b.addEventListener("click", () => onPick(iso));
@@ -177,7 +201,8 @@ function calendar(today, due, onPick, onMonthChange) {
   prev.addEventListener("click", () => { if (--m < 1) { m = 12; y--; } draw(); });
   next.addEventListener("click", () => { if (++m > 12) { m = 1; y++; } draw(); });
   card.isHomeMonth = isHomeMonth;
-  card.reset = () => { y = homeY; m = homeM; draw(); };
+  card.setSelected = (day) => { selectedDay = day; syncSelected(); };
+  card.reset = () => { y = homeY; m = homeM; selectedDay = null; draw(); };
   draw();
   return card;
 }
