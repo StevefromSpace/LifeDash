@@ -1,3 +1,4 @@
+# DEV ONLY (git checkout + background server). Installed-app users update from inside the app.
 # Safe update: back up data, pull, build, swap, health-check; on any failure put the old
 # program and the pre-update data back. Run from the repo root:
 #   powershell -ExecutionPolicy Bypass -File scripts\update-windows.ps1

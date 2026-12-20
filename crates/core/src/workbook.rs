@@ -5,6 +5,8 @@ use std::io::Cursor;
 
 use calamine::{Data, Reader, Xlsx};
 use rusqlite::types::Value;
+use std::io::Read;
+
 use rust_xlsxwriter::Workbook;
 
 use crate::store::{Store, StoreError};
@@ -26,7 +28,32 @@ const SHEETS: &[(&str, bool)] = &[
     ("money_transfer", false),
     ("money_income_source", false),
     ("money_pot_move", false),
+    ("bill_item", false),
+    ("iou_person", false),
+    ("iou_entry", false),
+    ("invest_holding", true),
+    ("invest_contrib", false),
+    ("invest_value", false),
+    ("invest_plan", true),
+    ("gym_exercise", true),
+    ("gym_template", true),
+    ("gym_template_item", true),
+    ("gym_plan", true),
+    ("gym_session", false),
+    ("gym_set", false),
+    ("health_log", false),
+    ("goal_goal", false),
+    ("goal_progress", false),
+    ("goal_milestone", false),
+    ("task_task", false),
+    ("note_note", false),
+    ("reading_item", false),
 ];
+
+/// Tables deliberately left out of the backup (no feature writes them). A test fails if a table
+/// is in neither list, so a new feature can't silently miss the backup.
+#[cfg(test)]
+const NOT_BACKED_UP: &[&str] = &["health_target"];
 
 #[derive(Debug, thiserror::Error)]
 pub enum WorkbookError {
@@ -47,7 +74,7 @@ fn bad(e: impl std::fmt::Display) -> WorkbookError {
 }
 
 impl Store {
-    /// The whole money database as `.xlsx` bytes.
+    /// Every feature table as `.xlsx` bytes.
     pub fn export_workbook(&self) -> Result<Vec<u8>, WorkbookError> {
         let mut wb = Workbook::new();
         for (table, _) in SHEETS {
@@ -81,6 +108,8 @@ impl Store {
     pub fn import_workbook(&mut self, bytes: &[u8]) -> Result<Vec<(String, usize)>, WorkbookError> {
         check_unzipped_size(bytes)?;
         let mut xl: Xlsx<_> = Xlsx::new(Cursor::new(bytes)).map_err(bad)?;
+        // Restore overwrites settings-like rows, so keep a copy of what's there first.
+        self.backup_before_restore()?;
         let tx = self.conn.transaction()?;
         let mut report = Vec::new();
         for (table, replace) in SHEETS {
@@ -152,10 +181,16 @@ fn check_unzipped_size(bytes: &[u8]) -> Result<(), WorkbookError> {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(bad)?;
     let mut total = 0u64;
     for i in 0..zip.len() {
-        total = total.saturating_add(zip.by_index_raw(i).map_err(bad)?.size());
-    }
-    if total > MAX_UNZIPPED {
-        return Err(bad("workbook is too large once unpacked"));
+        // Count what actually unpacks: the sizes declared in the zip header can lie.
+        let entry = zip.by_index(i).map_err(bad)?;
+        total += std::io::copy(
+            &mut entry.take(MAX_UNZIPPED + 1 - total),
+            &mut std::io::sink(),
+        )
+        .map_err(bad)?;
+        if total > MAX_UNZIPPED {
+            return Err(bad("workbook is too large once unpacked"));
+        }
     }
     Ok(())
 }
@@ -171,6 +206,29 @@ mod tests {
         let s = Store::open(&d.path().join("t.db")).unwrap();
         s.seed_test_accounts();
         (d, s)
+    }
+
+    #[test]
+    fn every_table_is_backed_up_or_excluded() {
+        let (_d, s) = store();
+        let mut st = s
+            .conn
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+            )
+            .unwrap();
+        let names: Vec<String> = st
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        for n in names {
+            let known = SHEETS.iter().any(|(t, _)| *t == n) || NOT_BACKED_UP.contains(&n.as_str());
+            assert!(
+                known,
+                "table {n} is not in the backup (add to SHEETS or NOT_BACKED_UP)"
+            );
+        }
     }
 
     #[test]

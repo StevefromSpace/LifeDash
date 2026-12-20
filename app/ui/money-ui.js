@@ -25,12 +25,17 @@ export function select(options, value) {
 }
 
 /** Run an async action, show failure text in `errEl`. */
+const inFlight = new WeakSet();
 export async function guarded(errEl, fn) {
+  if (inFlight.has(errEl)) return; // a double tap must not post twice
+  inFlight.add(errEl);
   errEl.textContent = "";
   try {
     await fn();
   } catch (e) {
     errEl.textContent = e.message;
+  } finally {
+    inFlight.delete(errEl);
   }
 }
 

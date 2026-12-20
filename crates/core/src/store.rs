@@ -64,6 +64,7 @@ pub enum StoreError {
 
 pub struct Store {
     pub(crate) conn: Connection,
+    path: std::path::PathBuf,
 }
 
 impl Store {
@@ -81,7 +82,10 @@ impl Store {
         // The daily backup uses a second connection; wait instead of failing with "database is locked".
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         migrate(&mut conn, path, MIGRATIONS)?;
-        Ok(Store { conn })
+        Ok(Store {
+            conn,
+            path: path.to_path_buf(),
+        })
     }
 
     pub fn insert_txn(&self, t: &Txn) -> Result<(), StoreError> {
@@ -242,6 +246,17 @@ impl Store {
     pub fn backup_into(&self, dest: &Path) -> Result<(), StoreError> {
         self.conn
             .execute("VACUUM INTO ?1", [dest.to_string_lossy()])?;
+        Ok(())
+    }
+
+    /// Copy of the DB to `backups/pre-restore.db` (replaced each time) before a restore overwrites rows.
+    pub fn backup_before_restore(&self) -> Result<(), StoreError> {
+        let dir = self.path.with_file_name("backups");
+        std::fs::create_dir_all(&dir)?;
+        let tmp = dir.join("pre-restore.db.tmp");
+        let _ = std::fs::remove_file(&tmp);
+        self.backup_into(&tmp)?;
+        std::fs::rename(&tmp, dir.join("pre-restore.db"))?;
         Ok(())
     }
 

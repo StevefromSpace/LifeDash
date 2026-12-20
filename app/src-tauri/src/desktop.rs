@@ -38,10 +38,19 @@ fn portable_data_dir() -> Option<std::path::PathBuf> {
             .join("lifedash.db")
     });
     let has_data = dir.join("lifedash.db").exists();
-    if !has_data && legacy.is_some_and(|l| l.exists()) {
+    let legacy_exists = legacy.is_some_and(|l| l.exists());
+    if !has_data && legacy_exists {
         return None;
     }
     std::fs::create_dir_all(&dir).ok()?;
+    let seen = dir.join(".both-dbs-noticed");
+    if has_data && legacy_exists && !seen.exists() {
+        let _ = std::fs::write(&seen, "");
+        error_box(&format!(
+            "LifeDash found two databases.\n\nIn use: {}\nAlso present (not used): %APPDATA%\\LifeDash\\lifedash.db\n\nIf the one in use looks empty, close LifeDash and copy the other one over it.",
+            dir.join("lifedash.db").display()
+        ));
+    }
     Some(dir)
 }
 
@@ -92,6 +101,15 @@ fn server_url(app: &App) -> Result<String, Box<dyn Error>> {
             Ok(url)
         }
         Err(e) if is_addr_in_use(e.as_ref()) && is_lifedash_running() => {
+            if !is_this_version_running() {
+                // An old background server (the LifeDash scheduled task) would show stale code.
+                error_box(
+                    "An older LifeDash server is still running in the background.\n\n\
+                     Open PowerShell and run:\nUnregister-ScheduledTask LifeDash -Confirm:$false\n\
+                     then restart your PC (or end lifedash-server in Task Manager) and open LifeDash again.",
+                );
+                return Err("older LifeDash server is running".into());
+            }
             Ok(lifedash_server::default_url())
         }
         Err(e) => {
@@ -111,21 +129,27 @@ fn server_url(app: &App) -> Result<String, Box<dyn Error>> {
 
 /// True only if whatever owns the port answers /api/health like LifeDash (not some dev server).
 fn is_lifedash_running() -> bool {
+    health_body().is_some_and(|b| b.contains("\"app\":\"lifedash\""))
+}
+
+/// The server on the port is this very version (not a stale one left by the old installer).
+fn is_this_version_running() -> bool {
+    let want = format!("\"version\":\"{}\"", env!("CARGO_PKG_VERSION"));
+    health_body().is_some_and(|b| b.contains(&want))
+}
+
+fn health_body() -> Option<String> {
     use std::io::{Read, Write};
     use std::time::Duration;
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], lifedash_server::DEFAULT_PORT));
-    let Ok(mut s) = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(2)) else {
-        return false;
-    };
+    let mut s = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(2)).ok()?;
     let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
     let req = format!(
         "GET /api/health HTTP/1.0\r\nHost: 127.0.0.1:{}\r\n\r\n",
         lifedash_server::DEFAULT_PORT
     );
     let mut body = String::new();
-    s.write_all(req.as_bytes()).is_ok()
-        && s.read_to_string(&mut body).is_ok()
-        && body.contains("\"app\":\"lifedash\"")
+    (s.write_all(req.as_bytes()).is_ok() && s.read_to_string(&mut body).is_ok()).then_some(body)
 }
 
 /// A GUI app has no console, so a failed start would otherwise be invisible. Uses PowerShell's
