@@ -8,7 +8,7 @@ publish = false
 [dependencies]
 axum = "0.8.9"
 jiff = { version = "1.1.1", features = ["serde"] }
-lifedash-core = { version = "0.0.1", path = "../core" }
+lifedash-core = { version = "0.0.2", path = "../core" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net"] }
