@@ -84,6 +84,7 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 - Server: `GET /api/invest/schemes?q=`, `POST /api/invest/contributions/{id}/units`, `GET /api/invest/growth?holding=`, `holdings.amfi_code`; `lifedash_server::import_nav_text`.
 - Desktop: `app/src-tauri/src/nav.rs` downloads https://www.amfiindia.com/spages/NAVAll.txt 15 s after start then every 6 h (reqwest + rustls already in the lockfile via the updater). Android has no downloader yet (v0.1.0).
 - UI: AMFI search in the holding editor, inline units on contributions, growth card.
+- STATUS: PR #23 open, NOT merged on purpose: owner wants to test it first (2026-12-21). Next: owner tests, then merge, tag v0.0.9, check `gh release view v0.0.9 --json isDraft`. Then v0.1.0 (phone own SQLite + sync).
 - Not verified: a real download from AMFI (browser-checked with seeded schemes only); 0.0.8 -> 0.0.9 auto-update.
 
 ### 2026-12-21 — v0.0.8: money leftovers, update notice (`fix/v0.0.8-money`)
