@@ -360,7 +360,8 @@ async function categoryDialog(name) {
     style: "color:var(--danger)",
     onclick: () =>
       guarded(err, async () => {
-        if (!await confirmDialog(`Delete category "${name}"? Past entries keep their label.`)) return;
+        const budNote = origBud ? ` Its monthly budget (\u20b9${origBud}) is removed too.` : "";
+        if (!await confirmDialog(`Delete category "${name}"? Past entries keep their label.${budNote}`)) return;
         await api("/api/money/categories/delete", { method: "POST", json: { name } });
         dlg.close();
         reloadActive();

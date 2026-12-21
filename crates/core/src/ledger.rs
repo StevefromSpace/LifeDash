@@ -701,12 +701,13 @@ impl Store {
         Ok(())
     }
 
-    /// Every budget with what was spent in `month` ("YYYY-MM") on that category.
+    /// Every budget with what was spent in `month` ("YYYY-MM") on that category, net of refunds
+    /// (credits in the same category), never below zero.
     pub fn month_budgets(&self, month: &str) -> Result<Vec<BudgetRow>, LedgerError> {
         let mut stmt = self.conn.prepare(
-            "SELECT b.category, b.amount_minor, COALESCE((SELECT SUM(t.amount_minor) FROM txn t \
-             WHERE t.deleted = 0 AND t.direction = 'debit' AND t.category = b.category COLLATE NOCASE \
-             AND substr(t.date, 1, 7) = ?1), 0) FROM money_budget b ORDER BY b.category",
+            "SELECT b.category, b.amount_minor, MAX(0, COALESCE((SELECT SUM(CASE t.direction WHEN 'debit' THEN t.amount_minor ELSE -t.amount_minor END) \
+             FROM txn t WHERE t.deleted = 0 AND t.category = b.category COLLATE NOCASE \
+             AND substr(t.date, 1, 7) = ?1), 0)) FROM money_budget b ORDER BY b.category",
         )?;
         let rows = stmt.query_map([month], |r| {
             Ok(BudgetRow {
@@ -886,6 +887,35 @@ mod tests {
         assert!(s.add_alias("X", "Nope").is_err());
         assert!(s.delete_alias("Dog").unwrap());
         assert_eq!(s.canonical("Dog").unwrap(), "Dog");
+    }
+
+    #[test]
+    fn budget_spent_is_net_of_refunds() {
+        let (_d, mut s) = store();
+        s.add_category("Pets").unwrap();
+        s.set_budget("Pets", 50_000).unwrap();
+        let d = date(2027, 1, 5);
+        s.add_quick_entry(d, "Pets(1000)", Some("Cash"), None, None)
+            .unwrap();
+        let refund = |id: &str, minor: i64| Txn {
+            id: id.into(),
+            account: "Cash".into(),
+            date: d,
+            amount_minor: minor,
+            currency: "INR".into(),
+            direction: Direction::Credit,
+            rrn: None,
+            narration: "refund".into(),
+            category: Some("Pets".into()),
+            notes: None,
+            source: Source::Manual,
+            status: Status::Confirmed,
+            line_key: None,
+        };
+        s.insert_txn(&refund("r1", 30_000)).unwrap();
+        assert_eq!(s.month_budgets("2027-01").unwrap()[0].spent_minor, 70_000);
+        s.insert_txn(&refund("r2", 900_000)).unwrap(); // refund bigger than spend: never negative
+        assert_eq!(s.month_budgets("2027-01").unwrap()[0].spent_minor, 0);
     }
 
     #[test]

@@ -98,7 +98,7 @@ function billRow(b) {
   li.append(left, txt("span", money(b.amount_minor), "amt"));
   const actions = document.createElement("div");
   actions.className = "row";
-  if (b.active && (b.group === "overdue" || b.group === "week" || b.days_left <= b.remind_days)) {
+  if (b.active) { // any active bill can be paid early; the server moves next_due forward
     actions.append(btn("Mark paid", `Mark ${b.name} paid`, async () => {
       await api(`/api/bills/${encodeURIComponent(b.id)}/pay`, { method: "POST", json: { due: b.next_due, date: isoDay(new Date()) } });
       load();
