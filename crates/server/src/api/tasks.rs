@@ -21,7 +21,8 @@ use super::{
 };
 
 const MAX_TITLE: usize = 200;
-const MAX_BODY_TEXT: usize = 50_000;
+// Under Excel's 32,767-character cell limit: a longer note would make the whole backup fail.
+const MAX_BODY_TEXT: usize = 30_000;
 const MAX_SHORT: usize = 500;
 const MAX_PAGES: i64 = 1_000_000;
 
@@ -384,6 +385,27 @@ mod tests {
         let (_, s) = send(&app, get("/api/tasks/summary?date=2026-12-13")).await;
         assert_eq!(s["cards"][0]["title"], "Tasks");
         assert_eq!(s["due"][0]["kind"], "task");
+    }
+
+    #[tokio::test]
+    async fn a_note_too_long_for_the_backup_is_refused() {
+        let (_d, st) = test_state();
+        let app = routes(st);
+        let long = |n: usize| json!({"title":"A","body":"x".repeat(n)});
+        assert_eq!(
+            send(&app, post("/api/notes", long(30_000)))
+                .await
+                .0
+                .as_u16(),
+            200
+        );
+        assert_eq!(
+            send(&app, post("/api/notes", long(30_001)))
+                .await
+                .0
+                .as_u16(),
+            400
+        );
     }
 
     #[tokio::test]

@@ -103,6 +103,16 @@ async fn add_entry(
     State(st): State<AppState>,
     Json(req): Json<EntryReq>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    let key = format!(
+        "{}|{}|{:?}|{:?}|{:?}",
+        req.date, req.text, req.account, req.income_source, req.note
+    );
+    if st.is_duplicate_entry(key) {
+        return Err(ApiError::new(
+            axum::http::StatusCode::CONFLICT,
+            "that exact entry was just added; wait a few seconds to add it again",
+        ));
+    }
     with_store(&st, move |s| {
         let n = s.add_quick_entry(
             req.date,
@@ -121,6 +131,23 @@ mod tests {
     use super::super::{routes, test_util::*};
     use axum::{body::Body, http::Request};
     use serde_json::json;
+
+    #[tokio::test]
+    async fn an_identical_entry_twice_in_a_row_is_refused() {
+        let (_d, st) = test_state();
+        let app = routes(st);
+        let body = json!({ "date": "2027-01-05", "text": "Food(100)" });
+        assert_eq!(
+            send(&app, post("/api/entry", body.clone()))
+                .await
+                .0
+                .as_u16(),
+            200
+        );
+        assert_eq!(send(&app, post("/api/entry", body)).await.0.as_u16(), 409);
+        let other = json!({ "date": "2027-01-05", "text": "Food(101)" });
+        assert_eq!(send(&app, post("/api/entry", other)).await.0.as_u16(), 200);
+    }
 
     #[tokio::test]
     async fn entry_list_delete_flow() {
