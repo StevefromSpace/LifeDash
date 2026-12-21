@@ -35,12 +35,30 @@ pub const CSRF_HEADER: &str = "x-lifedash";
 #[derive(Clone)]
 pub struct AppState {
     store: Arc<Mutex<Store>>,
+    /// Last quick entry and when it was added: a double-click or retry within a few seconds is refused.
+    last_entry: Arc<Mutex<Option<(String, std::time::Instant)>>>,
 }
 
 impl AppState {
+    /// True when `key` equals the previous entry's key and it was added under 3 s ago;
+    /// otherwise remembers `key` as the latest.
+    fn is_duplicate_entry(&self, key: String) -> bool {
+        let mut last = self.last_entry.lock().unwrap_or_else(|e| e.into_inner());
+        let now = std::time::Instant::now();
+        if let Some((k, at)) = last.as_ref()
+            && *k == key
+            && now.duration_since(*at).as_secs() < 3
+        {
+            return true;
+        }
+        *last = Some((key, now));
+        false
+    }
+
     pub fn new(store: Store) -> Self {
         Self {
             store: Arc::new(Mutex::new(store)),
+            last_entry: Arc::new(Mutex::new(None)),
         }
     }
 }
@@ -102,6 +120,15 @@ pub fn routes(state: AppState) -> Router {
             "/api/health",
             axum::routing::get(|| async {
                 Json(serde_json::json!({"app": "lifedash", "version": env!("CARGO_PKG_VERSION")}))
+            }),
+        )
+        // Last updater result (written by the desktop app), so the UI can say "restart to update".
+        .route(
+            "/api/update-status",
+            axum::routing::get(|| async {
+                let status = std::fs::read_to_string(crate::data_dir().join("update-status.txt"))
+                    .unwrap_or_default();
+                Json(serde_json::json!({ "status": status.trim() }))
             }),
         )
         .merge(bills::routes())
@@ -188,5 +215,20 @@ mod tests {
             (code, body["app"].as_str()),
             (StatusCode::OK, Some("lifedash"))
         );
+    }
+
+    #[tokio::test]
+    async fn update_status_is_readable() {
+        let (_d, st) = test_state();
+        let app = routes(st);
+        let (code, body) = send(
+            &app,
+            Request::get("/api/update-status")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK);
+        assert!(body["status"].is_string());
     }
 }

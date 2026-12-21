@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.8
+No database changes; existing data opens as before.
+- Fixed: a SIP you delete no longer comes back when "Record SIPs" runs again.
+- Fixed: budgets now subtract refunds in the same category (never below zero).
+- Fixed: Excel backup failed for notes over 32,767 characters; notes are now limited to 30,000.
+- Bills: a bill needs a paid-from account, and "Mark paid" works any time (pay early and the next due date moves on).
+- Deleting a category now says its monthly budget is removed too.
+- Adding the identical entry twice within 3 seconds is refused (guards double-clicks and retries).
+- The app shows a notice (bottom of the menu) when an update is available or installed and waiting for a restart.
+
 ## 0.0.7
 No database changes; existing data opens as before.
 - Today page redesigned: numbers are a compact grid of module cards (details on hover), then the timeline and a smaller calendar, all aligned and fitting one screen.

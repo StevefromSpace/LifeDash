@@ -32,10 +32,13 @@ pub fn toggle_auto() -> std::io::Result<bool> {
 /// Checks once. Returns a short status for the tray tooltip; installs (and so restarts the app)
 /// when `install` is true and a newer signed version exists.
 pub async fn check<R: Runtime>(app: &AppHandle<R>, install: bool) -> String {
-    match try_check(app, install).await {
+    let msg = match try_check(app, install).await {
         Ok(msg) => msg,
         Err(e) => format!("Update check failed: {e}"),
-    }
+    };
+    // The web UI reads this file (GET /api/update-status) to show an update banner.
+    let _ = std::fs::write(lifedash_server::data_dir().join("update-status.txt"), &msg);
+    msg
 }
 
 async fn try_check<R: Runtime>(

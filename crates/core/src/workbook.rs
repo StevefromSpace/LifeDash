@@ -251,6 +251,44 @@ mod tests {
     }
 
     #[test]
+    fn a_very_long_note_does_not_break_the_backup() {
+        let (_d, s) = store();
+        s.add_note(&crate::notes::Note {
+            id: "n1".into(),
+            title: "long".into(),
+            body: "x".repeat(30_000), // the API limit; Excel cells hold at most 32,767 characters
+            tags: String::new(),
+            pinned: false,
+            updated: String::new(),
+        })
+        .unwrap();
+        let bytes = s.export_workbook().expect("export must not fail");
+        let (_d2, mut fresh) = store();
+        fresh.import_workbook(&bytes).unwrap();
+        assert!(!fresh.list_notes(None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn restore_keeps_a_deleted_row_deleted() {
+        let (_d, mut s) = store();
+        s.add_quick_entry(date(2027, 1, 5), "Food(100)", Some("Cash"), None, None)
+            .unwrap();
+        let id = s.list_between(date(2027, 1, 5), date(2027, 1, 5)).unwrap()[0]
+            .id
+            .clone();
+        s.delete_txn(&id).unwrap();
+        let bytes = s.export_workbook().unwrap();
+        let (_d2, mut fresh) = store();
+        fresh.import_workbook(&bytes).unwrap();
+        assert!(
+            fresh
+                .list_between(date(2027, 1, 1), date(2027, 1, 31))
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn every_table_is_backed_up_or_excluded() {
         let (_d, s) = store();
         let mut st = s

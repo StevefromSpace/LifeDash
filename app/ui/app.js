@@ -112,3 +112,12 @@ addEventListener("hashchange", () => {
 route();
 
 api("/api/health").then((h) => { document.getElementById("ver").textContent = `v${h.version}`; }).catch(() => {});
+
+// Updater result from the desktop app: show only "available" / "restart" states.
+api("/api/update-status").then(({ status }) => {
+  if (/^(Update .* available|Updated to)/.test(status)) {
+    const u = document.getElementById("upd");
+    u.textContent = status;
+    u.hidden = false;
+  }
+}).catch(() => {});

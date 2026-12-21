@@ -148,6 +148,9 @@ impl BillInput {
         if self.name.is_empty() || self.name.len() > 100 {
             return invalid("name must be 1-100 characters");
         }
+        if self.account.is_empty() {
+            return invalid("pick the account this bill is paid from");
+        }
         if self.category.len() > 50 || self.account.len() > 50 {
             return invalid("category/account too long");
         }
@@ -515,6 +518,36 @@ mod tests {
             active: true,
             note: None,
         }
+    }
+
+    #[test]
+    fn a_bill_can_be_paid_well_before_its_due_date() {
+        let (_d, mut s) = store();
+        let b = s
+            .add_bill(input("Rent", Cycle::Monthly, date(2027, 1, 20)))
+            .unwrap();
+        let p = s
+            .mark_bill_paid(&b.id, date(2027, 1, 20), date(2027, 1, 15))
+            .unwrap();
+        assert_eq!(p.next_due, date(2027, 2, 20));
+        assert_eq!(s.bill(&b.id).unwrap().next_due, date(2027, 2, 20));
+    }
+
+    #[test]
+    fn a_bill_needs_an_account() {
+        let (_d, s) = store();
+        let mut i = input("Rent", Cycle::Monthly, date(2027, 1, 5));
+        i.account = "  ".into();
+        assert!(matches!(s.add_bill(i), Err(BillError::Invalid(_))));
+        let ok = s
+            .add_bill(input("Rent", Cycle::Monthly, date(2027, 1, 5)))
+            .unwrap();
+        let mut u = input("Rent", Cycle::Monthly, date(2027, 1, 5));
+        u.account = String::new();
+        assert!(matches!(
+            s.update_bill(&ok.id, u),
+            Err(BillError::Invalid(_))
+        ));
     }
 
     #[test]

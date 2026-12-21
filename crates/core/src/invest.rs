@@ -304,6 +304,7 @@ impl Store {
 
     /// For every active SIP fund without a SIP contribution in `today`'s month, record one on
     /// its SIP day (clamped to month length). Returns how many were added; re-running adds 0.
+    /// A SIP the owner deleted stays deleted: any row for the month, even a deleted one, counts.
     pub fn record_month_sips(&mut self, today: Date) -> Result<usize, StoreError> {
         let month = format!("{:04}-{:02}", today.year(), today.month());
         let funds = self.list_holdings()?;
@@ -314,7 +315,7 @@ impl Store {
             .filter(|h| h.status == "active" && h.sip_minor > 0)
         {
             let done: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM invest_contrib WHERE holding_id=?1 AND sip_month=?2 AND deleted=0)",
+                "SELECT EXISTS(SELECT 1 FROM invest_contrib WHERE holding_id=?1 AND sip_month=?2)",
                 params![h.id, month],
                 |r| r.get(0),
             )?;
@@ -653,11 +654,11 @@ mod tests {
         let cs = s.list_contributions(&a).unwrap();
         assert_eq!(cs[0].date, date(2026, 2, 28)); // day 31 clamped
         assert_eq!(s.record_month_sips(date(2026, 3, 31)).unwrap(), 1);
-        // deleting the month's SIP lets it be recorded again
+        // a SIP the owner deleted stays deleted: Record SIPs must not bring it back
         s.delete_contribution(&s.list_contributions(&a).unwrap()[0].id.clone())
             .unwrap();
-        assert_eq!(s.record_month_sips(date(2026, 3, 31)).unwrap(), 1);
-        assert_eq!(live_txns(&s).len(), 2);
+        assert_eq!(s.record_month_sips(date(2026, 3, 31)).unwrap(), 0);
+        assert_eq!(live_txns(&s).len(), 1);
     }
 
     #[test]

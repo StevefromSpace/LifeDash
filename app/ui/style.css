@@ -401,3 +401,6 @@ input.narrow { width: 5rem; }
   .pot-red { border-color: var(--danger); background: #33141f; }
   .nav-link[aria-current="page"] .nav-icon { color: #0e1013; }
 }
+
+#upd { bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 18px); max-width: 200px; color: var(--accent, #c8f031); font-weight: 600; }
+@media (min-width: 900px) { #upd { bottom: 30px; } }
