@@ -12,7 +12,6 @@ const BODY = `
     <h2 id="inv-title">Portfolio</h2>
     <p class="big-number" id="inv-invested"></p>
     <p class="muted" id="inv-gain"></p>
-    <button class="btn" type="button" id="inv-record">Record this month's SIPs</button>
     <p class="muted" id="inv-msg" role="status"></p>
   </section>
   <section class="card card-wide" aria-labelledby="growth-title">
@@ -417,10 +416,6 @@ export function render(view, { embedded = false } = {}) {
   fillSelect($("n-status"), STATUSES.map((s) => [s, s]));
   $("c-holding").onchange = loadContribs;
 
-  $("inv-record").onclick = () => act("inv-msg", async () => {
-    const r = await api("/api/invest/record-sips", { method: "POST", json: { date: isoDay(new Date()) } });
-    $("inv-msg").textContent = r.added ? `Recorded ${r.added} SIP(s).` : "All SIPs for this month are already recorded.";
-  });
   $("inv-contrib-form").onsubmit = (e) => {
     e.preventDefault();
     act("c-error", async () => {
