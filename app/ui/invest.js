@@ -1,7 +1,7 @@
 // Investments page. Server endpoints: crates/server/src/api/invest.rs.
 import { $, api, money, isoDay, scaled } from "./api.js";
 import { confirmDialog } from "./money-ui.js";
-import { lineChart } from "./charts.js";
+import { growthChart } from "./charts.js";
 
 const KINDS = { mutual_fund: "Mutual fund", stock: "Stock", fd: "FD", rd: "RD", gold: "Gold", other: "Other" };
 const STATUSES = ["active", "paused", "stopped"];
@@ -10,13 +10,15 @@ const BODY = `
 <div class="grid">
   <section class="card card-spend" aria-labelledby="inv-title">
     <h2 id="inv-title">Portfolio</h2>
+    <p class="muted">Invested</p>
     <p class="big-number" id="inv-invested"></p>
     <p class="muted" id="inv-gain"></p>
     <p class="muted" id="inv-msg" role="status"></p>
   </section>
   <section class="card card-wide" aria-labelledby="growth-title">
     <h2 id="growth-title">Growth</h2>
-    <div class="row" id="inv-ranges" role="group" aria-label="Chart range"></div>
+    <div class="tabs" id="inv-ranges" role="group" aria-label="Chart range"></div>
+    <p class="chart-key">Solid line: value today. Dashed line: money you put in.</p>
     <div id="inv-growth"></div>
     <p class="muted" id="inv-growth-note"></p>
   </section>
@@ -282,11 +284,18 @@ function openEditHolding(h) {
 function holdingRow(h) {
   const li = el("li");
   const sipText = h.sip_minor > 0 ? ` · SIP ${money(h.sip_minor)} on day ${h.sip_day}` : "";
-  li.append(el("span", `${h.name} (${KINDS[h.kind] || h.kind})${sipText}`));
-  const val = h.value_minor === null
-    ? (h.amfi_code ? "waiting for units/NAV" : "no value yet")
-    : `${money(h.value_minor)} on ${h.value_date}${h.amfi_code ? " (NAV)" : ""}`;
-  li.append(el("span", `${money(h.invested_minor)} in · ${val}`, "amt"));
+  const head = el("span", h.name, "hold-name");
+  head.append(el("small", `${KINDS[h.kind] || h.kind}${sipText}`, "muted"));
+  li.append(head);
+  const nums = el("span", undefined, "hold-nums");
+  if (h.value_minor === null) {
+    nums.append(el("strong", h.amfi_code ? "Waiting for units/NAV" : "No value yet"), el("small", `${money(h.invested_minor)} invested`, "muted"));
+  } else {
+    const gain = h.value_minor - h.invested_minor;
+    const bp = h.invested_minor > 0 ? Math.round((gain * 10000) / h.invested_minor) : 0;
+    nums.append(el("strong", money(h.value_minor)), el("small", `${money(h.invested_minor)} in · ${gain >= 0 ? "+" : "-"}${money(Math.abs(gain))} (${(bp / 100).toFixed(2)}%) · ${h.value_date}${h.amfi_code ? " NAV" : ""}`, "muted"));
+  }
+  li.append(nums);
   const sel = el("select");
   sel.setAttribute("aria-label", `Status of ${h.name}`);
   fillSelect(sel, STATUSES.map((s) => [s, s]));
@@ -354,16 +363,28 @@ async function loadContribs() {
 let range = "6M";
 const RANGE_DAYS = { "1M": 31, "6M": 183, "1Y": 366, All: Infinity };
 
+// Axis labels: whole rupees with K / L / Cr so they fit the chart margin.
+function shortMoney(paise) {
+  const r = Math.abs(paise) / 100, sign = paise < 0 ? "-" : "";
+  if (r >= 1e7) return `${sign}₹${(r / 1e7).toFixed(1)}Cr`;
+  if (r >= 1e5) return `${sign}₹${(r / 1e5).toFixed(1)}L`;
+  if (r >= 1e3) return `${sign}₹${(r / 1e3).toFixed(1)}K`;
+  return `${sign}₹${Math.round(r)}`;
+}
+
 async function loadGrowth() {
   const rows = await api("/api/invest/growth");
   $("inv-ranges").replaceChildren(...Object.keys(RANGE_DAYS).map((r) => {
-    const b = button(r, `Show ${r}`, () => { range = r; loadGrowth(); });
+    const b = el("button", r, "pill");
+    b.type = "button";
+    b.setAttribute("aria-label", `Show ${r}`);
+    b.onclick = () => { range = r; loadGrowth(); };
     if (r === range) b.setAttribute("aria-pressed", "true");
     return b;
   }));
   const cut = RANGE_DAYS[range] === Infinity ? "" : isoDay(new Date(Date.now() - RANGE_DAYS[range] * 864e5));
-  const pts = rows.filter((r) => r.date >= cut).map((r) => ({ x: r.date, y: r.value_minor }));
-  $("inv-growth").replaceChildren(lineChart(pts, { label: "Portfolio value", fmt: (v) => money(v) }));
+  const pts = rows.filter((r) => r.date >= cut).map((r) => ({ x: r.date, value: r.value_minor, invested: r.invested_minor }));
+  $("inv-growth").replaceChildren(growthChart(pts, { label: "Portfolio value and money invested", fmt: (v) => money(v), axisFmt: shortMoney }));
   const last = rows[rows.length - 1];
   $("inv-growth-note").textContent = last
     ? `NAV as of ${last.date}. History starts the day a fund is linked.`

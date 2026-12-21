@@ -279,6 +279,13 @@ dialog::backdrop { background: rgba(29, 22, 49, 0.45); }
 .chart { width: 100%; max-width: 520px; height: auto; }
 .chart-text { fill: var(--muted); font-size: 9px; font-family: var(--font); }
 .chart-line { stroke: var(--area-ink); stroke-width: 2.5; }
+.chart-wide { max-width: 760px; }
+.chart-grid { stroke: var(--field); stroke-width: 1; }
+.chart-area { fill: var(--area); opacity: 0.18; }
+.chart-invested { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.chart-hit { fill: transparent; }
+.chart-wide .chart-text { font-size: 11px; }
+.chart-key { display: flex; gap: var(--s2); font-size: 0.85rem; color: var(--muted); margin: 0; }
 .chart-dot { fill: var(--area); stroke: var(--ink); stroke-width: 1.5; }
 .chart-bar { fill: var(--area); }
 .chart-target { stroke: var(--muted); stroke-dasharray: 4 3; }
@@ -404,3 +411,9 @@ input.narrow { width: 5rem; }
 
 #upd { bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 18px); max-width: 200px; color: var(--accent, #c8f031); font-weight: 600; }
 @media (min-width: 900px) { #upd { bottom: 30px; } }
+
+.hold-name, .hold-nums { display: grid; gap: 2px; min-width: 0; }
+.hold-name { font-weight: 700; }
+.hold-nums { text-align: right; }
+.hold-nums strong { font-size: 1.15rem; }
+.hold-name small, .hold-nums small { font-weight: 400; }
