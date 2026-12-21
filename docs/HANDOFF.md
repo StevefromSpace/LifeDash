@@ -79,6 +79,13 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
    - Android SMS auto-logging.
 
 ## Log
+### 2026-12-21 — v0.0.9: daily NAV + growth chart (`feat/v0.0.9-nav`)
+- Migration 0014: `invest_holding.amfi_code`, `invest_scheme` (latest NAV of all AMFI schemes, search cache, not backed up), `invest_nav` (history of linked schemes, in the Excel backup). `crates/core/src/invest_nav.rs`: AMFI parser (by header name), exact integer valuation, `apply_schemes`/`relink_nav` write one `invest_value` row per NAV day, only when every contribution up to that day has units; `growth_series`.
+- Server: `GET /api/invest/schemes?q=`, `POST /api/invest/contributions/{id}/units`, `GET /api/invest/growth?holding=`, `holdings.amfi_code`; `lifedash_server::import_nav_text`.
+- Desktop: `app/src-tauri/src/nav.rs` downloads https://www.amfiindia.com/spages/NAVAll.txt 15 s after start then every 6 h (reqwest + rustls already in the lockfile via the updater). Android has no downloader yet (v0.1.0).
+- UI: AMFI search in the holding editor, inline units on contributions, growth card.
+- Not verified: a real download from AMFI (browser-checked with seeded schemes only); 0.0.8 -> 0.0.9 auto-update.
+
 ### 2026-12-21 — v0.0.8: money leftovers, update notice (`fix/v0.0.8-money`)
 - **Fixed (all with tests):** deleted SIP stayed deleted (`record_month_sips` dedupe now counts deleted rows); budget spent is net of refunds (`month_budgets`); bills need an account (`BillInput::checked`); Mark paid for any active bill (`app/ui/bills.js`); category delete text mentions the budget (`app/ui/money.js`); server-side double-submit guard on `POST /api/entry` (`AppState::is_duplicate_entry`, same entry within 3 s gives 409).
 - **Found by a new test:** Excel export failed for notes over 32,767 chars (cell limit) while the API allowed 50,000. `MAX_BODY_TEXT` is now 30,000 in `crates/server/src/api/tasks.rs`. Older notes longer than that would still break the export (none known).

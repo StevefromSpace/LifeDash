@@ -1,6 +1,7 @@
 // Investments page. Server endpoints: crates/server/src/api/invest.rs.
 import { $, api, money, isoDay, scaled } from "./api.js";
 import { confirmDialog } from "./money-ui.js";
+import { lineChart } from "./charts.js";
 
 const KINDS = { mutual_fund: "Mutual fund", stock: "Stock", fd: "FD", rd: "RD", gold: "Gold", other: "Other" };
 const STATUSES = ["active", "paused", "stopped"];
@@ -13,6 +14,12 @@ const BODY = `
     <p class="muted" id="inv-gain"></p>
     <button class="btn" type="button" id="inv-record">Record this month's SIPs</button>
     <p class="muted" id="inv-msg" role="status"></p>
+  </section>
+  <section class="card card-wide" aria-labelledby="growth-title">
+    <h2 id="growth-title">Growth</h2>
+    <div class="row" id="inv-ranges" role="group" aria-label="Chart range"></div>
+    <div id="inv-growth"></div>
+    <p class="muted" id="inv-growth-note"></p>
   </section>
   <section class="card" aria-labelledby="alloc-title">
     <h2 id="alloc-title">Allocation</h2>
@@ -165,6 +172,31 @@ function openEditHolding(h) {
   noteIn.maxLength = 200;
   noteIn.value = h.note || "";
 
+  let amfi = h.amfi_code || "";
+  const linkIn = el("input");
+  linkIn.type = "search";
+  linkIn.placeholder = amfi ? `Linked: code ${amfi}` : "Type a fund name to link its daily NAV";
+  linkIn.setAttribute("list", "amfi-list");
+  const linkList = el("datalist");
+  linkList.id = "amfi-list";
+  const found = new Map();
+  linkIn.oninput = async () => {
+    const v = linkIn.value.trim();
+    if (found.has(v)) { amfi = found.get(v).code; return; }
+    if (v.length < 3) return;
+    try {
+      const rows = await api(`/api/invest/schemes?q=${encodeURIComponent(v)}`);
+      found.clear();
+      linkList.replaceChildren(...rows.map((r) => {
+        found.set(r.name, r);
+        const o = el("option");
+        o.value = r.name;
+        return o;
+      }));
+    } catch { /* offline search is optional */ }
+  };
+  const unlinkBtn = button("Unlink NAV", "Unlink daily NAV", () => { amfi = ""; linkIn.value = ""; linkIn.placeholder = "Not linked"; });
+
   const errEl = el("p", "", "error");
   errEl.setAttribute("role", "alert");
 
@@ -185,6 +217,9 @@ function openEditHolding(h) {
     fieldRow("Status", statusSel),
     fieldRow("Debit account", accSel),
     fieldRow("Platform / folio note", noteIn),
+    fieldRow("Daily NAV (mutual funds)", linkIn),
+    linkList,
+    unlinkBtn,
     errEl,
     actions,
   );
@@ -215,6 +250,7 @@ function openEditHolding(h) {
             sip_day: Number(dayIn.value) || 1,
             status: statusSel.value,
             account: accSel.value,
+            amfi_code: amfi,
           },
         });
       });
@@ -236,7 +272,9 @@ function holdingRow(h) {
   const li = el("li");
   const sipText = h.sip_minor > 0 ? ` · SIP ${money(h.sip_minor)} on day ${h.sip_day}` : "";
   li.append(el("span", `${h.name} (${KINDS[h.kind] || h.kind})${sipText}`));
-  const val = h.value_minor === null ? "no value yet" : `${money(h.value_minor)} on ${h.value_date}`;
+  const val = h.value_minor === null
+    ? (h.amfi_code ? "waiting for units/NAV" : "no value yet")
+    : `${money(h.value_minor)} on ${h.value_date}${h.amfi_code ? " (NAV)" : ""}`;
   li.append(el("span", `${money(h.invested_minor)} in · ${val}`, "amt"));
   const sel = el("select");
   sel.setAttribute("aria-label", `Status of ${h.name}`);
@@ -247,7 +285,7 @@ function holdingRow(h) {
     try {
       await act("inv-msg", () => api(`/api/invest/holdings/${encodeURIComponent(h.id)}`, {
         method: "POST",
-        json: { name: h.name, kind: h.kind, note: h.note, sip_minor: h.sip_minor, sip_day: h.sip_day, status: sel.value, account: h.account },
+        json: { name: h.name, kind: h.kind, note: h.note, sip_minor: h.sip_minor, sip_day: h.sip_day, status: sel.value, account: h.account, amfi_code: h.amfi_code },
       }));
     } finally {
       sel.disabled = false;
@@ -280,12 +318,45 @@ async function loadContribs() {
     const li = el("li");
     const units = c.units_milli === null ? "" : ` · ${c.units_milli / 1000} units`;
     li.append(el("span", `${c.date}${units}`), el("span", money(c.amount_minor), "amt"));
+    if (c.units_milli === null) {
+      // Inline input: window.prompt is unreliable inside the desktop app.
+      const u = el("input");
+      u.type = "number";
+      u.min = "0.001";
+      u.step = "0.001";
+      u.placeholder = "units";
+      u.setAttribute("aria-label", `Units for contribution on ${c.date}`);
+      li.append(u, button("Save units", `Save units for contribution on ${c.date}`, () => act("c-error", async () => {
+        const m = toMilli(u.value);
+        if (!u.value || Number.isNaN(m) || m <= 0) throw new Error("Enter the units bought");
+        await api(`/api/invest/contributions/${encodeURIComponent(c.id)}/units`, { method: "POST", json: { units_milli: m } });
+      })));
+    }
     li.append(button("Delete", `Delete contribution of ${money(c.amount_minor)} on ${c.date}`, async () => {
       if (!await confirmDialog("Delete this contribution? Its money entry is removed too.")) return;
       await act("c-error", () => api(`/api/invest/contributions/${encodeURIComponent(c.id)}/delete`, { method: "POST", json: {} }));
     }));
     return li;
   }) : [el("li", "None yet")]));
+}
+
+let range = "6M";
+const RANGE_DAYS = { "1M": 31, "6M": 183, "1Y": 366, All: Infinity };
+
+async function loadGrowth() {
+  const rows = await api("/api/invest/growth");
+  $("inv-ranges").replaceChildren(...Object.keys(RANGE_DAYS).map((r) => {
+    const b = button(r, `Show ${r}`, () => { range = r; loadGrowth(); });
+    if (r === range) b.setAttribute("aria-pressed", "true");
+    return b;
+  }));
+  const cut = RANGE_DAYS[range] === Infinity ? "" : isoDay(new Date(Date.now() - RANGE_DAYS[range] * 864e5));
+  const pts = rows.filter((r) => r.date >= cut).map((r) => ({ x: r.date, y: r.value_minor }));
+  $("inv-growth").replaceChildren(lineChart(pts, { label: "Portfolio value", fmt: (v) => money(v) }));
+  const last = rows[rows.length - 1];
+  $("inv-growth-note").textContent = last
+    ? `NAV as of ${last.date}. History starts the day a fund is linked.`
+    : "Link a fund's daily NAV (Edit) and enter its units to see growth here.";
 }
 
 async function load() {
@@ -335,6 +406,7 @@ async function load() {
   }) : [el("li", "No plans")]));
 
   await loadContribs();
+  await loadGrowth();
 }
 
 export function render(view, { embedded = false } = {}) {
@@ -383,7 +455,7 @@ export function render(view, { embedded = false } = {}) {
       await api("/api/invest/holdings", { method: "POST", json: {
         name: $("n-name").value, kind: $("n-kind").value, sip_minor: toPaise($("n-sip").value || 0),
         sip_day: Number($("n-day").value) || 1, status: $("n-status").value,
-        account: $("n-account").value, note: $("n-note").value,
+        account: $("n-account").value, note: $("n-note").value, amfi_code: "",
       } });
       $("n-name").value = "";
       $("n-note").value = "";

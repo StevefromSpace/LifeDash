@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.9
+Adds new tables and columns only; existing data opens as before (a backup is taken first).
+- New: link a mutual fund to its AMFI scheme (Edit a holding, "Daily NAV") and the app downloads the public AMFI NAV file about daily (desktop app, nothing about you is sent). If the download fails, the last NAV stays and the page shows its date.
+- New: Money > Invest shows value, gain and a growth chart (1M / 6M / 1Y / All) built from the daily NAV. History starts the day you link a fund.
+- A linked fund is valued only when every contribution has its units, so enter the units bought on each contribution ("Save units"); otherwise it shows "waiting for units/NAV".
+- The backup (Excel export) includes the NAV history of linked funds.
+
 ## 0.0.8
 No database changes; existing data opens as before.
 - Fixed: a SIP you delete no longer comes back when "Record SIPs" runs again.

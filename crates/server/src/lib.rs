@@ -71,6 +71,18 @@ pub fn data_dir() -> PathBuf {
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
 }
 
+/// Stores a downloaded AMFI `NAVAll.txt` (cache of all schemes, history for linked ones).
+/// Returns how many scheme lines were read; the app's daily NAV download calls this.
+pub fn import_nav_text(text: &str) -> Result<usize, Box<dyn std::error::Error>> {
+    let mut store = Store::open(&db_path())?;
+    let schemes = lifedash_core::invest_nav::parse_amfi(text);
+    if schemes.is_empty() {
+        return Err("no NAV lines found in the download".into());
+    }
+    store.apply_schemes(&schemes)?;
+    Ok(schemes.len())
+}
+
 /// Copy of the database taken right before an update replaces the program, so a bad
 /// update can always be undone by hand. Called by the app's updater; an error means "do not update".
 pub fn backup_before_update(version: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
