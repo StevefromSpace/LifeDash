@@ -17,6 +17,17 @@ pub struct Scheme {
     pub date: Date,
 }
 
+/// Result of [`Store::set_total_units`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TotalUnits {
+    Set,
+    NoHolding,
+    /// Every contribution already has units, so there is nothing to fill in.
+    NothingMissing,
+    /// The total is not larger than the units already entered on other contributions.
+    TooSmall,
+}
+
 /// One point of the growth chart: money put in vs. value, both on `date`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GrowthPoint {
@@ -267,6 +278,61 @@ impl Store {
         Ok(n == 1)
     }
 
+    /// "I hold `total_milli` units in all": gives the contributions that have no units the
+    /// remainder (total minus units already entered), split by amount, so the fund can be valued.
+    /// Later purchases without units are covered by entering the new total again.
+    pub fn set_total_units(
+        &mut self,
+        holding_id: &str,
+        total_milli: i64,
+    ) -> Result<TotalUnits, StoreError> {
+        let tx = self.conn.transaction()?;
+        let exists: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM invest_holding WHERE id=?1 AND deleted=0",
+            [holding_id],
+            |r| r.get(0),
+        )?;
+        if exists == 0 {
+            return Ok(TotalUnits::NoHolding);
+        }
+        let rows: Vec<(String, i64, Option<i64>)> = tx
+            .prepare(
+                "SELECT id, amount_minor, units_milli FROM invest_contrib \
+                 WHERE holding_id=?1 AND deleted=0 ORDER BY date, id",
+            )?
+            .query_map([holding_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<Result<_, _>>()?;
+        let missing: Vec<&(String, i64, Option<i64>)> =
+            rows.iter().filter(|r| r.2.is_none()).collect();
+        if missing.is_empty() {
+            return Ok(TotalUnits::NothingMissing);
+        }
+        let have: i64 = rows.iter().filter_map(|r| r.2).sum();
+        let rest = total_milli - have;
+        let weight: i128 = missing.iter().map(|r| i128::from(r.1.max(1))).sum();
+        let mut left = rest;
+        for (i, (id, amount, _)) in missing.iter().enumerate() {
+            let share = if i + 1 == missing.len() {
+                left
+            } else {
+                (i128::from(rest) * i128::from((*amount).max(1)) / weight) as i64
+            };
+            if share < 1 {
+                return Ok(TotalUnits::TooSmall);
+            }
+            left -= share;
+            tx.execute(
+                "UPDATE invest_contrib SET units_milli=?2 WHERE id=?1",
+                params![id, share],
+            )?;
+        }
+        for (h, code) in linked_holdings(&tx)? {
+            revalue(&tx, &h, &code)?;
+        }
+        tx.commit()?;
+        Ok(TotalUnits::Set)
+    }
+
     /// Invested vs. value per day, from the value rows (one per day a value exists), for one
     /// holding or, with None, the whole portfolio (each holding's latest value carried forward).
     pub fn growth_series(&self, holding: Option<&str>) -> Result<Vec<GrowthPoint>, StoreError> {
@@ -429,6 +495,33 @@ abc;x;-;Junk Row;Direct;Growth;10.0;18-Dec-2026\n\
         assert_eq!(s.positions().unwrap()[0].value, None);
         assert!(s.set_contribution_units(&c, Some(10_000)).unwrap());
         assert!(s.positions().unwrap()[0].value.is_some());
+    }
+
+    #[test]
+    fn total_units_fill_the_contributions_that_have_none() {
+        let (_d, mut s) = store();
+        let h = linked_fund(&s, "120465");
+        let a = s
+            .add_contribution(&h, date(2026, 11, 1), 100_000, Some(2_000))
+            .unwrap()
+            .unwrap();
+        s.add_contribution(&h, date(2026, 11, 8), 300_000, None)
+            .unwrap();
+        s.add_contribution(&h, date(2026, 12, 1), 100_000, None)
+            .unwrap();
+        s.apply_schemes(&parse_amfi(SAMPLE)).unwrap();
+        assert_eq!(s.positions().unwrap()[0].value, None);
+        assert_eq!(s.set_total_units(&h, 10_000).unwrap(), TotalUnits::Set);
+        // 2.000 already entered; 8.000 split 3:1 by amount.
+        assert_eq!(s.positions().unwrap()[0].units_milli, 10_000);
+        assert_eq!(s.positions().unwrap()[0].value.unwrap().1, 58_457);
+        assert_eq!(
+            s.set_total_units(&h, 10_000).unwrap(),
+            TotalUnits::NothingMissing
+        );
+        assert!(s.set_contribution_units(&a, None).unwrap());
+        assert_eq!(s.set_total_units(&h, 2_000).unwrap(), TotalUnits::TooSmall);
+        assert_eq!(s.set_total_units("nope", 1).unwrap(), TotalUnits::NoHolding);
     }
 
     #[test]

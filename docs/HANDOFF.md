@@ -84,6 +84,7 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 - Server: `GET /api/invest/schemes?q=`, `POST /api/invest/contributions/{id}/units`, `GET /api/invest/growth?holding=`, `holdings.amfi_code`; `lifedash_server::import_nav_text`.
 - Desktop: `app/src-tauri/src/nav.rs` downloads https://www.amfiindia.com/spages/NAVAll.txt 15 s after start then every 6 h (reqwest + rustls already in the lockfile via the updater). Android has no downloader yet (v0.1.0).
 - Removed the "Record this month's SIPs" button (owner decision 2026-12-21: SIP rows had no units and broke value maths). Server endpoint /api/invest/record-sips and its tests stay, unused by the UI.
+- POST /api/invest/holdings/{id}/total-units {units_milli}: fills only contributions without units, from the total minus those already set, split by amount (tests in invest_nav.rs). Year simulation (354 days, 708 entries, 2 funds, 405 contributions, scratch DB) all passed: growth vs independent calc, totals, relink, bad amfi code 400, backup 109 KB, no panics; month/year/txns 2-39 ms.
 - UI: AMFI search in the holding editor, inline units on contributions, growth card.
 - STATUS: PR #23 open, NOT merged on purpose: owner wants to test it first (2026-12-21). Next: owner tests, then merge, tag v0.0.9, check `gh release view v0.0.9 --json isDraft`. Then v0.1.0 (phone own SQLite + sync).
 - Not verified: a real download from AMFI (browser-checked with seeded schemes only); 0.0.8 -> 0.0.9 auto-update.

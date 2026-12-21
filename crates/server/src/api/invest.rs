@@ -8,6 +8,7 @@ use axum::{
 };
 use jiff::civil::Date;
 use lifedash_core::invest::{self, Holding, Position};
+use lifedash_core::invest_nav::TotalUnits;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -32,6 +33,10 @@ pub fn routes() -> Router<AppState> {
         .route("/api/invest/record-sips", post(record_sips))
         .route("/api/invest/schemes", get(schemes))
         .route("/api/invest/contributions/{id}/units", post(set_units))
+        .route(
+            "/api/invest/holdings/{id}/total-units",
+            post(set_total_units),
+        )
         .route("/api/invest/growth", get(growth))
         .route("/api/invest/values", post(add_value))
         .route("/api/invest/plans", post(add_plan))
@@ -261,6 +266,32 @@ async fn set_units(
         s.set_contribution_units(&id, req.units_milli)?
             .then(|| json!({ "ok": true }))
             .ok_or_else(|| not_found("contribution"))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct TotalUnitsReq {
+    units_milli: i64,
+}
+
+async fn set_total_units(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+    Json(req): Json<TotalUnitsReq>,
+) -> Result<Json<Value>, ApiError> {
+    if !(1..=1_000_000_000_000).contains(&req.units_milli) {
+        return Err(bad("units out of range"));
+    }
+    with_store(&st, move |s| {
+        match s.set_total_units(&id, req.units_milli)? {
+            TotalUnits::Set => Ok(json!({ "ok": true })),
+            TotalUnits::NoHolding => Err(not_found("holding")),
+            TotalUnits::NothingMissing => Err(bad(
+                "every contribution already has units; edit those, or add the new purchase first",
+            )),
+            TotalUnits::TooSmall => Err(bad("total is smaller than the units already entered")),
+        }
     })
     .await
 }

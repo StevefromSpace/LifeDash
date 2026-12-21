@@ -206,6 +206,12 @@ function openEditHolding(h) {
   const actions = el("div", undefined, "row");
   actions.append(saveBtn, cancelBtn);
 
+  const totalIn = el("input");
+  totalIn.type = "number";
+  totalIn.min = "0.001";
+  totalIn.step = "0.001";
+  totalIn.placeholder = "Total units you hold (optional)";
+
   const form = el("form", undefined, "stack");
   form.append(
     title,
@@ -219,6 +225,7 @@ function openEditHolding(h) {
     fieldRow("Daily NAV (mutual funds)", linkIn),
     linkList,
     unlinkBtn,
+    fieldRow("Total units held (fills contributions that have no units)", totalIn),
     errEl,
     actions,
   );
@@ -252,6 +259,11 @@ function openEditHolding(h) {
             amfi_code: amfi,
           },
         });
+        if (totalIn.value) {
+          const m = toMilli(totalIn.value);
+          if (Number.isNaN(m) || m <= 0) throw new Error("Invalid total units");
+          await api(`/api/invest/holdings/${encodeURIComponent(h.id)}/total-units`, { method: "POST", json: { units_milli: m } });
+        }
       });
       if (ok) close();
       else errEl.textContent = $("inv-msg").textContent;
