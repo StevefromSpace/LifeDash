@@ -41,3 +41,13 @@ jobs:
           releaseName: LifeDash ${{ github.ref_name }}
           releaseDraft: false
           uploadUpdaterJson: true
+      # Release notes = this version's CHANGELOG.md section (not the git history).
+      - name: Set release notes from CHANGELOG
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          awk -v v="$v" '$0=="## "v{f=1;next} /^## /{f=0} f' CHANGELOG.md > notes.md
+          test -s notes.md
+          gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
