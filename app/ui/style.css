@@ -320,7 +320,7 @@ input.narrow { width: 5rem; }
 .money-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 0 var(--s2) var(--s2); }
 @media (min-width: 900px) { .money-toolbar { padding: 0 var(--s4) var(--s2); } }
 .seg { display: inline-flex; padding: 3px; border: 1.5px solid var(--line); border-radius: 999px; background: var(--surface); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04); }
-.seg-btn { min-height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 0.9rem; font-weight: 700; cursor: pointer; transition: background 0.12s, color 0.12s; }
+.seg-btn { display: inline-flex; align-items: center; text-decoration: none; min-height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 0.9rem; font-weight: 700; cursor: pointer; transition: background 0.12s, color 0.12s; }
 .seg-btn:hover { color: var(--ink); }
 .seg-btn[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
 .period-nav { display: flex; align-items: center; gap: 10px; }

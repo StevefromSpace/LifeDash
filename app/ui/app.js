@@ -7,11 +7,11 @@ import { parseQuick } from "./quick.js";
 const ROUTES = [
   { hash: "#/today", label: "Today", area: "today", module: "./today.js", icon: "M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z" },
   { hash: "#/money", label: "Money", area: "money", module: "./money.js", icon: "M3 7h18v12H3zM3 11h18M7 15h3" },
+  { hash: "#/invest", label: "Invest", area: "invest", module: "./invest.js", icon: "M3 17l6-6 4 4 8-8M15 7h6v6" },
   { hash: "#/more", label: "More", area: "today", module: "./more.js", icon: "M5 12h.01M12 12h.01M19 12h.01" },
   { hash: "#/gym", sub: true, label: "Gym", area: "gym", module: "./gym.js", icon: "M6 8v8M3 10v4M18 8v8M21 10v4M6 12h12" },
   { hash: "#/tasks", sub: true, label: "Tasks", area: "tasks", module: "./tasks.js", icon: "M4 6l2 2 3-3M4 14l2 2 3-3M12 7h8M12 15h8" },
   { hash: "#/goals", sub: true, label: "Goals", area: "goals", module: "./goals.js", icon: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z" },
-  { hash: "#/invest", sub: true, nav: "#/money", label: "Money · Invest", area: "money", module: "./money.js", icon: "M3 17l6-6 4 4 8-8M15 7h6v6" },
   { hash: "#/bills", sub: true, nav: "#/money", label: "Money · Bills", area: "money", module: "./money.js", icon: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6" },
 ];
 const SVG = "http://www.w3.org/2000/svg";
