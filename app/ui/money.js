@@ -1,4 +1,4 @@
-// Money page: Overview (Month/Week/Day), History, Accounts, Bills, Invest.
+// Money page: Overview (Month/Week/Day), History, Accounts, Bills.
 // Server endpoints: crates/server/src/api/{money,ledger,bills,invest}.rs.
 import { $, api, money, isoDay } from "./api.js";
 import { h, field, select, guarded, rupees, confirmDialog } from "./money-ui.js";
@@ -18,7 +18,6 @@ const SHELL = `
     <button type="button" class="seg-btn" data-tab="history" aria-pressed="false">History</button>
     <button type="button" class="seg-btn" data-tab="accounts" aria-pressed="false">Accounts</button>
     <button type="button" class="seg-btn" data-tab="bills" aria-pressed="false">Bills</button>
-    <a class="seg-btn" href="#/invest">Invest →</a>
   </nav>
 </header>
 <div id="money-tab-body"></div>
