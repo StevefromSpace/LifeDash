@@ -16,4 +16,6 @@ pub mod reading;
 pub mod rules;
 pub mod store;
 pub mod tasks;
+#[cfg(test)]
+mod upgrade_tests;
 pub mod workbook;

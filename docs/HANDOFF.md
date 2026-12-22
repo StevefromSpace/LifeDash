@@ -64,12 +64,15 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 - **Owner timeline:** starts real use **2026-12-30**, real tracking from **2027-01-01**.
 
 ## Next steps
-1. **v0.1.0:** decisions made (end of `docs/v0.1.0-plan.md`); next is Phase 0 (upgrade and backup tests). No schema change before Phase 0 is green.
+1. **v0.1.0:** Phase 0 tests are written (`crates/core/src/upgrade_tests.rs`); once they are on `main`, Phase 1 in `docs/v0.1.0-plan.md`. A new migration must add its checksum there.
 2. **Before real use (owner starts 2026-12-30, tracks from 2027-01-01):** enter real opening balances (Money > Accounts > Set balance); export Excel backup; back up the Tauri signing key `C:\Users\Johan Joseph\.tauri\lifedash.key`.
 3. **Antigravity:** prompt A (phone layout) in the plan can start any time.
 4. **Non-money audit findings** (gym/health/goals/tasks/notes) are recorded in the Log below for later.
 
 ## Log
+- **2026-12-22 (Phase 0 safety net, tests only):** synthetic data for every released schema (12, 13, 15) with rows in every table, including unusual account names. Checks: upgrade leaves every old value unchanged and the figures right; a backup from each release restores every row; released migrations are never edited. Only visibility changes outside tests, plus `export_sheets`.
+  - Known and ignored test `restoring_an_old_backup_keeps_fund_links`: restoring a 0.0.8 backup unlinks funds. Fix in Phase 1.
+  - Known: Excel has no empty text, so an empty note restores as none. Restoring into a fresh install keeps its starter rows.
 ### 2026-12-22 — v0.0.9 released; v0.1.0 planned (`docs/v0.1.0-plan`)
 - Released v0.0.9; owner confirmed the auto-update.
 - Owner accepted all recommended plan decisions (see "Owner decisions" in the plan). Next code: Phase 0.

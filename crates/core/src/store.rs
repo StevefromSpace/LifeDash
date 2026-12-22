@@ -30,7 +30,7 @@ macro_rules! txn_params {
 
 // Migrations are additive-only and never edited after release: to change the schema, append a
 // new file. `PRAGMA user_version` = number of migrations applied, so order here is the version.
-static MIGRATIONS: &[&str] = &[
+pub(crate) static MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_txn.sql"),
     include_str!("../migrations/0002_money.sql"),
     include_str!("../migrations/0003_bills.sql"),
@@ -66,7 +66,7 @@ pub enum StoreError {
 
 pub struct Store {
     pub(crate) conn: Connection,
-    path: std::path::PathBuf,
+    pub(crate) path: std::path::PathBuf,
 }
 
 impl Store {
@@ -274,7 +274,11 @@ impl Store {
     }
 }
 
-fn migrate(conn: &mut Connection, path: &Path, migrations: &[&str]) -> Result<(), StoreError> {
+pub(crate) fn migrate(
+    conn: &mut Connection,
+    path: &Path,
+    migrations: &[&str],
+) -> Result<(), StoreError> {
     let current = conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? as usize;
     let known = migrations.len();
     if current > known {

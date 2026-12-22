@@ -13,7 +13,7 @@ use crate::store::{Store, StoreError};
 
 /// (sheet/table, replace on conflict). Ledger rows are never overwritten (so an import can't undo
 /// edits); settings-like tables are, so a fresh database ends up exactly as exported.
-const SHEETS: &[(&str, bool)] = &[
+pub(crate) const SHEETS: &[(&str, bool)] = &[
     ("money_category", true),
     ("money_alias", true),
     ("money_account", true),
@@ -77,8 +77,14 @@ fn bad(e: impl std::fmt::Display) -> WorkbookError {
 impl Store {
     /// Every feature table as `.xlsx` bytes.
     pub fn export_workbook(&self) -> Result<Vec<u8>, WorkbookError> {
+        let tables: Vec<&str> = SHEETS.iter().map(|s| s.0).collect();
+        self.export_sheets(&tables)
+    }
+
+    /// Split out so tests can write the sheet list an older release wrote.
+    pub(crate) fn export_sheets(&self, tables: &[&str]) -> Result<Vec<u8>, WorkbookError> {
         let mut wb = Workbook::new();
-        for (table, _) in SHEETS {
+        for table in tables {
             let ws = wb.add_worksheet().set_name(*table).map_err(bad)?;
             let mut st = self.conn.prepare(&format!("SELECT * FROM {table}"))?;
             let cols: Vec<String> = st.column_names().map(String::from).collect();
