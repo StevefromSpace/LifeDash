@@ -64,7 +64,7 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 - **Owner timeline:** starts real use **2026-12-30**, real tracking from **2027-01-01**.
 
 ## Next steps
-1. **v0.1.0:** owner answers the questions at the end of `docs/v0.1.0-plan.md`; then Phase 0 (upgrade and backup tests). No schema change before Phase 0 is green.
+1. **v0.1.0:** decisions made (end of `docs/v0.1.0-plan.md`); next is Phase 0 (upgrade and backup tests). No schema change before Phase 0 is green.
 2. **Before real use (owner starts 2026-12-30, tracks from 2027-01-01):** enter real opening balances (Money > Accounts > Set balance); export Excel backup; back up the Tauri signing key `C:\Users\Johan Joseph\.tauri\lifedash.key`.
 3. **Antigravity:** prompt A (phone layout) in the plan can start any time.
 4. **Non-money audit findings** (gym/health/goals/tasks/notes) are recorded in the Log below for later.
