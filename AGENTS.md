@@ -5,7 +5,7 @@
 2. `docs/PLAN.md`: the approved product plan, research, architecture and timeline. Every decision there is already made.
 3. `docs/sync-design.md`: the sync protocol to implement.
 
-**Roles and how Antigravity is run (`bili antigravity -- -p ... --mode accept-edits`): see "Who is doing what" in `docs/HANDOFF.md`.** Antigravity is the default worker for `app/ui` polish and docs; Claude reviews and merges.
+**Roles and how Antigravity is run (by the owner, interactively, never headless): see "Who is doing what" in `docs/HANDOFF.md`.** Antigravity is the default worker for `app/ui` polish and docs; Claude reviews and merges.
 
 ## Owner's standing decisions (already answered; don't re-ask)
 - **Banks:**

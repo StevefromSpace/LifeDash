@@ -7,7 +7,7 @@
 - **Owner:** product decisions, priorities, and merges.
 - **Claude:** reviewer/merger and Rust + CI work; falls back to haiku subagents only if Antigravity struggles.
 - **Antigravity:** default worker for `app/ui` polish and docs.
-- **How to run Antigravity (CLI `agy`, run as `bili antigravity`, installed at `%LOCALAPPDATA%\agy\bin\agy`):** always launch it through bili: `bili antigravity -- -p "<task>" --mode accept-edits --print-timeout 30m` (use `--mode plan` for read-only research; `--model`/`--effort` to tune). Give it exact files and the acceptance check; never `--dangerously-skip-permissions`. Claude reviews the diff, runs `cargo test`/`node --test "app/ui/*.test.mjs"` and merges via PR. Antigravity must not touch migrations, `crates/`, or `.github/`, and never reads `samples/` or the user's data dir. Owner prefers plain CLI over tmux or a web hub; a bare `cmd` window is not the official CLI.
+- **How to run Antigravity:** the owner runs it interactively (`bili antigravity`) and pastes a prompt (see `docs/v0.1.0-plan.md`). Claude never runs it headless. Claude reviews the diff, runs `cargo test` / `node --test "app/ui/*.test.mjs"` and merges via PR. Antigravity must not touch migrations, `crates/` or `.github/`, and never reads `samples/` or the user's data dir.
 
 ## What LifeDash is
 LifeDash is a local-first personal life dashboard. It covers money, investments, gym, health, goals, calendar, bills, tasks and notes. It runs as a Windows desktop app and an Android app, built with Tauri v2 and a shared Rust core. Data is stored as plain SQLite on each device and synced directly between devices (over Tailscale or LAN). There is no cloud, and the AI runs locally.
@@ -31,7 +31,7 @@ LifeDash is a local-first personal life dashboard. It covers money, investments,
 | `crates/core/src/store.rs` | Plain SQLite store, additive migrations, backup before migrate, refuses newer DBs |
 | `crates/server/` | **Desktop = local website**: axum on 127.0.0.1:3000 serving `app/ui` (CSP, nosniff, frame-deny) |
 | `crates/core/migrations/` | `NNNN_name.sql`, additive only |
-| `app/src-tauri/` | Tauri v2 **Android** app (`com.lifedash.app`); desktop entry removed. `gen/android` = Android Studio project |
+| `app/src-tauri/` | Tauri v2 app: desktop (`desktop.rs`, `nav.rs`) and Android (`com.lifedash.app`, no store yet). `gen/android` = Android Studio project |
 | `crates/server/src/api/` | `mod.rs` (state, `ApiError`, `with_store`, csrf, `routes`) + one file per module (`money.rs`) |
 | `app/ui/` | Static UI (no npm): hash-router SPA: `app.js` (ROUTES list + global quick-add), `quick.js` (quick-add parser, tests `node app/ui/quick.test.mjs`), `api.js` helpers, one `<module>.js` per module, `weight.js` (shown inside Gym), `more.js` (the "More" page listing sub pages), `fonts/` (Space Grotesk + Bricolage Grotesque, OFL) |
 | `docs/sync-design.md` | Sync protocol design (HLC LWW, Noise, QR pairing) |
@@ -46,8 +46,7 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 ```
 
 ## Current status
-- **Branch/release state (2026-12-21):** latest release **v0.0.8**. **v0.0.9** (daily NAV + growth chart + total-units box + Record-SIPs button removed + Invest UI polish) is PR #23 on `feat/v0.0.9-nav`, **NOT merged on purpose: owner wants to test it first on a copy of real data**. After owner OK: merge, tag v0.0.9, check `gh release view v0.0.9 --json isDraft`, then check the 0.0.8 -> 0.0.9 update. Auto-update has never been verified for 0.0.5->0.0.6, 0.0.7->0.0.8 or 0.0.8->0.0.9. The real AMFI file was downloaded and imported on 2026-12-22 (14,297 schemes); the fetch inside the desktop app itself is still unverified.
-- **DONE in PR #23 (owner approved 2026-12-21):** promoted Invest from a tab inside Money to its own sidebar module. Money has no Invest tab or link (owner decision 2026-12-22); contributions still debit a Money account. Invest is a top-level ROUTES entry (module ./invest.js, no DB change); phone width checked (4 bottom-bar items fit). Antigravity cannot be run headless; owner argues with it interactively.
+- **Release state (2026-12-22):** latest release **v0.0.9** (PR #23, squash-merged). The owner confirmed the installed app updated itself. The AMFI fetch from inside the desktop app is still unverified. Next milestone: **v0.1.0**, plan in `docs/v0.1.0-plan.md`.
 - **Workflow:** owner starts a new chat per major/minor version; this file is the handover. Mobile: phone keeps its OWN local SQLite (decided 2026-12-20); v0.1.0 = mobile + sync, only after v0.0.9 ships.
 - **Install/update on Windows:** use the NSIS installer from GitHub Releases; it updates itself. `scripts/install-windows.ps1` and `update-windows.ps1` are DEV ONLY (they register a background server that can shadow the app; the app now refuses to start next to an older one and tells the user to run `Unregister-ScheduledTask LifeDash`).
 - **Data:** `<install folder>\data\lifedash.db` (plain SQLite, no key; falls back to `%APPDATA%\LifeDash`). Daily backup (hourly check) to `data\backups\lifedash-YYYY-MM-DD.db` (written to a `.tmp`, integrity-checked, then renamed); keeps 14, plus the last 5 `pre-update-*.db`. Restore = stop the app and copy a backup back as `lifedash.db`, or use Excel import. The installer's uninstall may remove the install folder, so export to Excel now and then.
@@ -55,7 +54,7 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 - **Releases:** `release.yml` has `releaseDraft: false`, so a pushed tag publishes at once. (v0.0.4 was left as a draft and users saw no update; fixed by hand, then in the workflow.) Check `gh release view vX.Y.Z --json isDraft` after every release.
 - **Known leftovers on the owner's laptop:** the dev `LifeDash` scheduled task is still registered (owner runs `Unregister-ScheduledTask LifeDash -Confirm:$false`), and `%APPDATA%\LifeDash.old` (~0.9 MB, old data) is the owner's to delete.
 - Windows build no longer needs Strawberry Perl (SQLCipher/OpenSSL removed 2026-12-20).
-- **Android APK is built on GitHub, not locally** (decided 2026-12-12). Workflow `.github/workflows/android.yml` builds a debug arm64 APK on ubuntu and uploads artifact `lifedash-debug-apk`. Install: `gh run download -n lifedash-debug-apk` then `adb install -r <apk>`. Phone: Samsung Galaxy A16 (SM-A166P), USB debugging on. Not re-verified against v0.0.5. Next milestone v0.1.0 = mobile alpha (open question: phone holds its own data vs shows the laptop over Tailscale).
+- **Android APK is built on GitHub, not locally** (decided 2026-12-12). Workflow `.github/workflows/android.yml` builds a debug arm64 APK on ubuntu and uploads artifact `lifedash-debug-apk`. Install: `gh run download -n lifedash-debug-apk` then `adb install -r <apk>`. Phone: Samsung Galaxy A16 (SM-A166P), USB debugging on. Not re-verified against v0.0.5. Next milestone v0.1.0; decided 2026-12-20: the phone holds its own data.
 - **Owner priority (2026-12-13): Money first.** Finish Money before touching other modules. Owner starts using the app **2026-12-30** to be ready for real use from **2027-01-01**.
 - **AMFI NAV is built in v0.0.9** (the old archive tags are obsolete). CAS PDF import is dropped (PDF import was removed on purpose).
 - **Phone access (website):** `scripts\phone-access.ps1` sets up `tailscale serve` (HTTPS, tailnet only, server stays on 127.0.0.1) and sets user env `LIFEDASH_HOST=<laptop>.ts.net` so the Host check accepts it. Needs Tailscale installed + signed in on laptop and phone (not installed yet as of 2026-12-14). The laptop must be on.
@@ -65,12 +64,19 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 - **Owner timeline:** starts real use **2026-12-30**, real tracking from **2027-01-01**.
 
 ## Next steps
-1. **v0.0.9:** owner tests PR #23 (link a fund via Edit > Daily NAV, add units or Total units, check chart) -> merge -> tag -> check isDraft -> verify auto-update from 0.0.8. Invest-as-own-module is already in the PR.
+1. **v0.1.0:** owner answers the questions at the end of `docs/v0.1.0-plan.md`; then Phase 0 (upgrade and backup tests). No schema change before Phase 0 is green.
 2. **Before real use (owner starts 2026-12-30, tracks from 2027-01-01):** enter real opening balances (Money > Accounts > Set balance); export Excel backup; back up the Tauri signing key `C:\Users\Johan Joseph\.tauri\lifedash.key`.
-3. **v0.1.0 mobile:** phone keeps its own SQLite; embed server in `app/src-tauri` for Android; sync per `docs/sync-design.md` (HLC, order-independent reconcile, new migration for `user_hlc`, `extra_json`, `sync_*`); Android NAV downloader; SMS auto-logging later. APK is built on GitHub (`android.yml`), adb at `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`.
+3. **Antigravity:** prompt A (phone layout) in the plan can start any time.
 4. **Non-money audit findings** (gym/health/goals/tasks/notes) are recorded in the Log below for later.
 
 ## Log
+### 2026-12-22 — v0.0.9 released; v0.1.0 planned (`docs/v0.1.0-plan`)
+- Released v0.0.9; owner confirmed the auto-update.
+- Owner accepted all recommended plan decisions (see "Owner decisions" in the plan). Next code: Phase 0.
+- Owner roadmap: v0.1.0 = Money and Invest (phone + sync); v0.2.0 = Gym; v0.3.0 to v0.5.0 = features, bug fixes, optimisation.
+- Added `docs/v0.1.0-plan.md`: schema gaps the sync design missed, phases with gates, Antigravity prompts, owner questions. Marked stale parts of `sync-design.md`. Docs only, no code.
+- The owner runs Antigravity interactively; Claude does not run it headless.
+
 ### 2026-12-21 — v0.0.9: daily NAV + growth chart (`feat/v0.0.9-nav`)
 - **2026-12-22 colours:** owner wants the v0.0.8 colour scheme permanently; the Invest page now uses `area: "money"` (lime dark, green light) again.
 - **2026-12-22 release audit:** no code blockers (v0.0.8 to candidate). Fixed the CHANGELOG download wording and the chart note. Accepted: restoring a 0.0.8 backup unlinks funds; no sale/redemption entry yet. Owner tested and ordered the release (no Antigravity review this time). Next: merge PR #23, tag v0.0.9, check that an installed 0.0.8 updates itself (never verified).

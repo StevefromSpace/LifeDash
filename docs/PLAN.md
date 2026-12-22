@@ -199,6 +199,9 @@ Source: `2026 Expense .xlsx` (sheets: Total, Income, Expense, Monthly, Investmen
 9. **Tasks, notes (markdown) and reading list**.
 10. **Later**: multi-currency, habits/journal, a yearly "money wrapped" summary.
 
+## v0.1.0 (phone + sync)
+The current plan is `docs/v0.1.0-plan.md` (2026-12-22). It replaces the timeline below for this milestone.
+
 ## Development timeline
 Estimates assume about 10–12 hours a week. The app becomes usable after Phase 3, and everything after that ships as safe incremental updates.
 
