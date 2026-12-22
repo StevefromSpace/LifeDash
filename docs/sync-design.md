@@ -1,6 +1,6 @@
 # LifeDash Sync Design
 
-Status: proposed. Scope: 2 devices (laptop, phone), optional home server later. One user.
+Status: proposed. **Read `v0.1.0-plan.md` first: it lists where today's schema and code differ from this design.** Scope: 2 devices (laptop, phone), optional home server later. One user.
 Goal: any device can be lost without losing data; sync never creates duplicates.
 
 ## 0. Decisions at a glance
@@ -36,7 +36,7 @@ e.g. 0193b4c5d6e7-0000-3f9a1c2b4d5e6f70
 - `''` (the migration default) sorts below every real HLC = "never written".
 
 ### 1.2 Diff by `updated_hlc`, not an op-log
-Every synced table has `id TEXT PK` (UUIDv7), `updated_hlc TEXT`, `deleted INTEGER`, and an index
+**Target, not current state (see `v0.1.0-plan.md`; existing primary keys are kept):** every synced table has a stable key, `updated_hlc TEXT`, `deleted INTEGER`, and an index
 on `updated_hlc`. "What changed since X" = `WHERE updated_hlc > ?X ORDER BY updated_hlc`.
 Justification: with LWW only the latest row state matters; an op-log grows without bound,
 needs its own GC and can diverge from the table. The row *is* the op. Cost: intermediate
@@ -110,13 +110,14 @@ General: per row, larger `updated_hlc` wins for machine fields; larger `user_hlc
 user fields; `deleted=1` is just a field in the machine group (with one exception below).
 
 ### 3.1 Deterministic ids (first line of duplicate defence)
-- Statement rows: `id = UUIDv5(LIFEDASH_NS, "stmt|" + account + "|" + line_key)`. Importing the
+- **[Superseded 2026-12-15, statement import removed]** Statement rows: `id = UUIDv5(LIFEDASH_NS, "stmt|" + account + "|" + line_key)`. Importing the
   same statement on both devices yields the same ids -> plain LWW, no duplicates.
 - SMS rows: `id = UUIDv5(LIFEDASH_NS, "sms|" + sender + "|" + sms_timestamp_ms + "|" + body_sha256)`.
   Re-ingesting the same SMS (re-install, re-scan inbox) is idempotent.
 - Everything else (user-created rows) keeps UUIDv7.
 
 ### 3.2 SMS row vs statement row (out of order / concurrent reconcile)
+**[Superseded 2026-12-15: statement import and `reconcile.rs` were removed; do not build this.]**
 Cases: phone logs SMS A; laptop imports the statement before A arrives, creating row S for the
 same money movement. Or both devices run reconcile concurrently and pick the same row.
 Rule: **after every pull session** (and after every local import) run `reconcile_merge`
@@ -219,10 +220,10 @@ deterministic SMS ids (3.1) make that safe.
 1. `hlc.rs`: `Hlc` type, `now()`, `recv()`, `Display`/`FromStr`, unit tests.
 2. Migration: `user_hlc`, `extra_json`, `updated_hlc` index, `sync_meta`, `sync_peer`, `sync_extra`.
 3. Store: every write stamps HLC (user vs machine group); generate `device_id` on first run.
-4. Deterministic UUIDv5 ids for SMS and statement rows.
+4. Deterministic UUIDv5 ids for SMS rows (later, with SMS logging).
 5. `merge_row(local, remote)` pure function + proptest for commutativity/idempotency.
 6. `changes_since(table, hlc, limit)` and `apply_batch(table, rows)` (with unknown col/table handling).
-7. `reconcile_merge` (deterministic survivor) on top of `reconcile.rs`; scenario test.
+7. ~~`reconcile_merge`~~ superseded: statement import was removed.
 8. In-process two-db sync loop (no network) + convergence proptest.
 9. Noise KK transport with `snow`, framing, `Hello` negotiation, clock guard.
 10. QR pairing (`NNpsk0`) + confirmation code; peer table UI; revoke.
