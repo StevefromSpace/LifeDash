@@ -20,15 +20,13 @@ async fn download() -> Result<String, Box<dyn std::error::Error>> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(60))
         .build()?;
-    let bytes = client
-        .get(AMFI_URL)
-        .send()
-        .await?
-        .error_for_status()?
-        .bytes()
-        .await?;
-    if bytes.len() > MAX_BYTES {
-        return Err("NAV download is unexpectedly large".into());
+    let mut resp = client.get(AMFI_URL).send().await?.error_for_status()?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp.chunk().await? {
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() > MAX_BYTES {
+            return Err("NAV download is unexpectedly large".into());
+        }
     }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }

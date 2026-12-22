@@ -81,6 +81,7 @@ fn position_json(p: &Position) -> Value {
         "id": h.id, "name": h.name, "kind": h.kind, "note": h.note, "sip_minor": h.sip_minor,
         "sip_day": h.sip_day, "status": h.status, "account": h.account, "amfi_code": h.amfi_code,
         "invested_minor": p.invested_minor, "units_milli": p.units_milli,
+        "units_missing": p.units_missing, "invested_at_value_minor": p.invested_at_value_minor,
         "value_minor": p.value.map(|v| v.1), "value_date": p.value.map(|v| v.0.to_string()),
     })
 }

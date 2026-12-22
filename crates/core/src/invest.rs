@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use jiff::{ToSpan, civil::Date};
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::invest_nav::revalue;
 use crate::store::{Store, StoreError};
 
 pub const KINDS: &[&str] = &["mutual_fund", "stock", "fd", "rd", "gold", "other"];
@@ -53,6 +54,8 @@ pub struct Position {
     pub holding: Holding,
     pub invested_minor: i64,
     pub units_milli: i64,
+    /// Some contribution has no units, so a linked fund can't be valued from then on.
+    pub units_missing: bool,
     pub value: Option<(Date, i64)>,
     /// Contributions dated on or before the value's date: the baseline the value is compared with,
     /// so a SIP paid after the value was entered doesn't show up as a loss.
@@ -166,6 +169,7 @@ fn insert_contribution(
          narration, category) VALUES (?1,?2,?3,?4,'INR','debit','manual','confirmed',?5,'Investment')",
         params![txn_id(&id), account, date.to_string(), amount_minor, h.name],
     )?;
+    revalue(conn, &h.id)?;
     Ok(id)
 }
 
@@ -275,6 +279,12 @@ impl Store {
         )?;
         if n == 1 {
             tx.execute("UPDATE txn SET deleted=1 WHERE id=?1", [txn_id(id)])?;
+            let holding: String = tx.query_row(
+                "SELECT holding_id FROM invest_contrib WHERE id=?1",
+                [id],
+                |r| r.get(0),
+            )?;
+            revalue(&tx, &holding)?;
         }
         tx.commit()?;
         Ok(n == 1)
@@ -419,12 +429,13 @@ impl Store {
 
     /// Every holding with invested total, units and latest value.
     pub fn positions(&self) -> Result<Vec<Position>, StoreError> {
-        let mut sums: HashMap<String, (i64, i64)> = HashMap::new();
+        let mut sums: HashMap<String, (i64, i64, bool)> = HashMap::new();
         let mut stmt = self.conn.prepare(
-            "SELECT holding_id, SUM(amount_minor), SUM(COALESCE(units_milli,0)) FROM invest_contrib \
+            "SELECT holding_id, SUM(amount_minor), SUM(COALESCE(units_milli,0)), \
+             COUNT(units_milli) < COUNT(*) FROM invest_contrib \
              WHERE deleted=0 GROUP BY holding_id",
         )?;
-        for r in stmt.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))? {
+        for r in stmt.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))? {
             let (k, v) = r?;
             sums.insert(k, v);
         }
@@ -449,7 +460,8 @@ impl Store {
             .list_holdings()?
             .into_iter()
             .map(|h| {
-                let (invested_minor, units_milli) = sums.get(&h.id).copied().unwrap_or((0, 0));
+                let (invested_minor, units_milli, units_missing) =
+                    sums.get(&h.id).copied().unwrap_or((0, 0, false));
                 let value = latest.get(&h.id).copied();
                 let invested_at_value_minor = value.map_or(0, |(vd, _)| {
                     let cutoff = vd.to_string(); // ISO dates compare correctly as text
@@ -461,6 +473,7 @@ impl Store {
                     holding: h,
                     invested_minor,
                     units_milli,
+                    units_missing,
                     value,
                     invested_at_value_minor,
                 }

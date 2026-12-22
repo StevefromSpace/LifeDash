@@ -174,6 +174,7 @@ function openEditHolding(h) {
   noteIn.value = h.note || "";
 
   let amfi = h.amfi_code || "";
+  let kept = amfi; // what an empty box means: the current link, or none after Unlink
   const linkIn = el("input");
   linkIn.type = "search";
   linkIn.placeholder = amfi ? `Linked: code ${amfi}` : "Type a fund name to link its daily NAV";
@@ -184,19 +185,23 @@ function openEditHolding(h) {
   linkIn.oninput = async () => {
     const v = linkIn.value.trim();
     if (found.has(v)) { amfi = found.get(v).code; return; }
+    if (!v) amfi = kept;
     if (v.length < 3) return;
     try {
       const rows = await api(`/api/invest/schemes?q=${encodeURIComponent(v)}`);
+      if (linkIn.value.trim() !== v) return; // a newer search or a pick won
       found.clear();
       linkList.replaceChildren(...rows.map((r) => {
-        found.set(r.name, r);
+        // The code keeps same-named schemes apart; the date shows a closed one.
+        const label = `${r.name} \u00b7 ${r.code} \u00b7 NAV ${r.date}`;
+        found.set(label, r);
         const o = el("option");
-        o.value = r.name;
+        o.value = label;
         return o;
       }));
     } catch { /* offline search is optional */ }
   };
-  const unlinkBtn = button("Unlink NAV", "Unlink daily NAV", () => { amfi = ""; linkIn.value = ""; linkIn.placeholder = "Not linked"; });
+  const unlinkBtn = button("Unlink NAV", "Unlink daily NAV", () => { amfi = kept = ""; linkIn.value = ""; linkIn.placeholder = "Not linked"; });
 
   const errEl = el("p", "", "error");
   errEl.setAttribute("role", "alert");
@@ -248,6 +253,8 @@ function openEditHolding(h) {
       const ok = await act("inv-msg", async () => {
         const sipMinor = toPaise(sipIn.value || 0);
         if (Number.isNaN(sipMinor) || sipMinor < 0) throw new Error("Invalid SIP amount");
+        const typed = linkIn.value.trim();
+        if (typed && found.get(typed)?.code !== amfi) throw new Error("Pick the fund from the list, or clear the Daily NAV box");
         await api(`/api/invest/holdings/${encodeURIComponent(h.id)}`, {
           method: "POST",
           json: {
@@ -291,10 +298,13 @@ function holdingRow(h) {
   if (h.value_minor === null) {
     nums.append(el("strong", h.amfi_code ? "Waiting for units/NAV" : "No value yet"), el("small", `${money(h.invested_minor)} invested`, "muted"));
   } else {
-    const gain = h.value_minor - h.invested_minor;
-    const bp = h.invested_minor > 0 ? Math.round((gain * 10000) / h.invested_minor) : 0;
+    // Compared with the money in on the value's date, so a later SIP is not shown as a loss.
+    const base = h.invested_at_value_minor;
+    const gain = h.value_minor - base;
+    const bp = base > 0 ? Math.round((gain * 10000) / base) : 0;
     nums.append(el("strong", money(h.value_minor)), el("small", `${money(h.invested_minor)} in · ${gain >= 0 ? "+" : "-"}${money(Math.abs(gain))} (${(bp / 100).toFixed(2)}%) · ${h.value_date}${h.amfi_code ? " NAV" : ""}`, "muted"));
   }
+  if (h.amfi_code && h.units_missing) nums.append(el("small", "Units missing on a contribution: enter them to update the value", "muted"));
   li.append(nums);
   const sel = el("select");
   sel.setAttribute("aria-label", `Status of ${h.name}`);
@@ -338,20 +348,19 @@ async function loadContribs() {
     const li = el("li");
     const units = c.units_milli === null ? "" : ` · ${c.units_milli / 1000} units`;
     li.append(el("span", `${c.date}${units}`), el("span", money(c.amount_minor), "amt"));
-    if (c.units_milli === null) {
-      // Inline input: window.prompt is unreliable inside the desktop app.
-      const u = el("input");
-      u.type = "number";
-      u.min = "0.001";
-      u.step = "0.001";
-      u.placeholder = "units";
-      u.setAttribute("aria-label", `Units for contribution on ${c.date}`);
-      li.append(u, button("Save units", `Save units for contribution on ${c.date}`, () => act("c-error", async () => {
-        const m = toMilli(u.value);
-        if (!u.value || Number.isNaN(m) || m <= 0) throw new Error("Enter the units bought");
-        await api(`/api/invest/contributions/${encodeURIComponent(c.id)}/units`, { method: "POST", json: { units_milli: m } });
-      })));
-    }
+    // Always editable, so a mistyped number can be fixed. Inline: window.prompt is unreliable in the desktop app.
+    const u = el("input");
+    u.type = "number";
+    u.min = "0.001";
+    u.step = "0.001";
+    u.placeholder = "units";
+    if (c.units_milli !== null) u.value = c.units_milli / 1000;
+    u.setAttribute("aria-label", `Units for contribution on ${c.date}`);
+    li.append(u, button("Save units", `Save units for contribution on ${c.date}`, () => act("c-error", async () => {
+      const m = toMilli(u.value);
+      if (!u.value || Number.isNaN(m) || m <= 0) throw new Error("Enter the units bought");
+      await api(`/api/invest/contributions/${encodeURIComponent(c.id)}/units`, { method: "POST", json: { units_milli: m } });
+    })));
     li.append(button("Delete", `Delete contribution of ${money(c.amount_minor)} on ${c.date}`, async () => {
       if (!await confirmDialog("Delete this contribution? Its money entry is removed too.")) return;
       await act("c-error", () => api(`/api/invest/contributions/${encodeURIComponent(c.id)}/delete`, { method: "POST", json: {} }));
@@ -387,7 +396,7 @@ async function loadGrowth() {
   $("inv-growth").replaceChildren(growthChart(pts, { label: "Portfolio value and money invested", fmt: (v) => money(v), axisFmt: shortMoney }));
   const last = rows[rows.length - 1];
   $("inv-growth-note").textContent = last
-    ? `NAV as of ${last.date}. History starts the day a fund is linked.`
+    ? `Latest value: ${last.date}. NAV history starts the day a fund is linked.`
     : "Link a fund's daily NAV (Edit) and enter its units to see growth here.";
 }
 
@@ -441,8 +450,8 @@ async function load() {
   await loadGrowth();
 }
 
-export function render(view, { embedded = false } = {}) {
-  view.innerHTML = (embedded ? "" : `<header class="topbar"><h1 class="brand">Invest</h1></header>`) + BODY; // static template, no data interpolated
+export function render(view) {
+  view.innerHTML = `<header class="topbar"><h1 class="brand">Invest</h1></header>` + BODY; // static template, no data interpolated
   const today = isoDay(new Date());
   for (const id of ["c-date", "v-date", "p-date"]) $(id).value = today;
   fillSelect($("n-kind"), Object.entries(KINDS));

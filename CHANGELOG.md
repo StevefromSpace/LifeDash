@@ -2,13 +2,13 @@
 
 ## 0.0.9
 Adds new tables and columns only; existing data opens as before (a backup is taken first).
-- New: link a mutual fund to its AMFI scheme (Edit a holding, "Daily NAV") and the app downloads the public AMFI NAV file about daily (desktop app, nothing about you is sent). If the download fails, the last NAV stays and the page shows its date.
-- New: Money > Invest shows value, gain and a growth chart (1M / 6M / 1Y / All) built from the daily NAV. History starts the day you link a fund.
-- A linked fund is valued only when every contribution has its units, so enter the units bought on each contribution ("Save units"); otherwise it shows "waiting for units/NAV".
-- Invest is now its own item in the sidebar (still linked: Money has an "Invest →" link, contributions still debit a Money account). Old #/invest links keep working.
+- New: link a mutual fund to its AMFI scheme (Edit a holding, "Daily NAV") and value it daily. The desktop app downloads the public AMFI NAV file about daily, even with no fund linked (it fills the fund search). No app data is sent; AMFI sees your IP address, as with any website. If the download fails, the last NAV stays and the page shows its date.
+- New: Invest shows value, gain and a growth chart (1M / 6M / 1Y / All) built from the daily NAV. History starts the day you link a fund.
+- A linked fund is valued only when every contribution has its units, so enter the units bought on each contribution ("Save units"); otherwise it shows "waiting for units/NAV", or its last value with a "units missing" note. Values you type yourself are never replaced by a NAV.
+- Invest is now its own item in the sidebar instead of a tab inside Money (contributions still debit a Money account). Old #/invest links keep working.
 - New: "Total units held" in a holding's Edit dialog. Enter your total once and the units left unfilled on contributions are worked out (split by amount); nothing is overwritten. Refused if every contribution already has units.
 - Removed the "Record this month's SIPs" button: it logged contributions without units, which broke the value maths. Log each contribution with its units instead (SIP amount and day stay on a holding as a reminder; nothing already recorded changes).
-- The backup (Excel export) includes the NAV history of linked funds.
+- The backup (Excel export) includes the NAV history of linked funds. Restoring a backup made with 0.0.8 unlinks the funds in it; link them again.
 
 ## 0.0.8
 No database changes; existing data opens as before.

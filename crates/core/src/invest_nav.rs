@@ -4,7 +4,7 @@
 //! totals and the growth chart all work off the same value rows as hand-entered values.
 
 use jiff::civil::Date;
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::store::{Store, StoreError};
 
@@ -67,6 +67,8 @@ fn parse_amfi_date(s: &str) -> Option<Date> {
 /// category/AMC title lines and rows with a missing NAV ("N.A.") are skipped.
 pub fn parse_amfi(text: &str) -> Vec<Scheme> {
     let mut cols: Option<[usize; 4]> = None;
+    // Newer files keep plan and option out of the name; without them the plans look identical.
+    let mut extra: [Option<usize>; 2] = [None, None];
     let mut out = Vec::new();
     for line in text.lines() {
         let f: Vec<&str> = line.split(';').map(str::trim).collect();
@@ -82,6 +84,7 @@ pub fn parse_amfi(text: &str) -> Vec<Scheme> {
                 find("Date"),
             ) {
                 cols = Some([a, b, c, d]);
+                extra = [find("Plan"), find("Option")];
             }
             continue;
         };
@@ -92,9 +95,14 @@ pub fn parse_amfi(text: &str) -> Vec<Scheme> {
             && code.bytes().all(|b| b.is_ascii_digit())
             && let (Some(nav_micro), Some(date)) = (parse_nav_micro(nav), parse_amfi_date(date))
         {
+            let name = std::iter::once(name)
+                .chain(extra.iter().filter_map(|i| get((*i)?)))
+                .filter(|p| !p.is_empty())
+                .collect::<Vec<_>>()
+                .join(" - ");
             out.push(Scheme {
                 code: code.into(),
-                name: name.into(),
+                name,
                 nav_micro,
                 date,
             });
@@ -112,7 +120,7 @@ pub fn value_minor(units_milli: i64, nav_micro: i64) -> i64 {
 
 /// Units held on `date` (contributions on or before it), or None when any of those
 /// contributions has no units entered (the value would be understated).
-fn units_on(tx: &Transaction, holding: &str, date: &str) -> Result<Option<i64>, StoreError> {
+fn units_on(tx: &Connection, holding: &str, date: &str) -> Result<Option<i64>, StoreError> {
     let (n, missing, sum): (i64, i64, i64) = tx.query_row(
         "SELECT COUNT(*), COUNT(*) - COUNT(units_milli), COALESCE(SUM(units_milli),0) \
          FROM invest_contrib WHERE holding_id=?1 AND deleted=0 AND date<=?2",
@@ -122,39 +130,49 @@ fn units_on(tx: &Transaction, holding: &str, date: &str) -> Result<Option<i64>, 
     Ok((n > 0 && missing == 0 && sum > 0).then_some(sum))
 }
 
-/// Rewrites the NAV-derived value rows of one linked holding (a value per stored NAV day).
-fn revalue(tx: &Transaction, holding: &str, code: &str) -> Result<usize, StoreError> {
-    let navs: Vec<(String, i64)> = tx
-        .prepare("SELECT date, nav_micro FROM invest_nav WHERE amfi_code=?1 ORDER BY date")?
-        .query_map([code], |r| Ok((r.get(0)?, r.get(1)?)))?
+/// Rebuilds the NAV-derived value rows of one holding from the stored NAVs of its linked scheme
+/// (none when unlinked). Values the user typed are never changed and win over a NAV of that day.
+pub(crate) fn revalue(conn: &Connection, holding: &str) -> Result<usize, StoreError> {
+    // Hard delete is safe: these rows are only a calculation over units and `invest_nav`.
+    conn.execute(
+        "DELETE FROM invest_value WHERE holding_id=?1 AND from_nav=1",
+        [holding],
+    )?;
+    let navs: Vec<(String, i64)> = conn
+        .prepare(
+            "SELECT n.date, n.nav_micro FROM invest_nav n \
+             JOIN invest_holding h ON h.amfi_code=n.amfi_code \
+             WHERE h.id=?1 AND h.deleted=0 AND NOT EXISTS (SELECT 1 FROM invest_value v \
+             WHERE v.holding_id=h.id AND v.date=n.date AND v.deleted=0) ORDER BY n.date",
+        )?
+        .query_map([holding], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
     let mut n = 0;
     for (date, nav) in navs {
-        let Some(units) = units_on(tx, holding, &date)? else {
+        let Some(units) = units_on(conn, holding, &date)? else {
             continue;
         };
-        let v = value_minor(units, nav);
-        let existing: Option<String> = tx
-            .query_row(
-                "SELECT id FROM invest_value WHERE holding_id=?1 AND date=?2 AND deleted=0 \
-                 ORDER BY id DESC LIMIT 1",
-                params![holding, date],
-                |r| r.get(0),
-            )
-            .optional()?;
-        match existing {
-            Some(id) => tx.execute(
-                "UPDATE invest_value SET value_minor=?2 WHERE id=?1",
-                params![id, v],
-            )?,
-            None => tx.execute(
-                "INSERT INTO invest_value (id, holding_id, date, value_minor) VALUES (?1,?2,?3,?4)",
-                params![uuid::Uuid::now_v7().to_string(), holding, date, v],
-            )?,
-        };
-        n += 1;
+        n += conn.execute(
+            "INSERT INTO invest_value (id, holding_id, date, value_minor, from_nav) \
+             VALUES (?1,?2,?3,?4,1)",
+            params![
+                uuid::Uuid::now_v7().to_string(),
+                holding,
+                date,
+                value_minor(units, nav)
+            ],
+        )?;
     }
     Ok(n)
+}
+
+/// After a restore: recalculates every holding, so rows from the backup can't double or go stale.
+pub(crate) fn revalue_all(conn: &Connection) -> Result<(), StoreError> {
+    let ids: Vec<String> = conn
+        .prepare("SELECT id FROM invest_holding WHERE deleted=0")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    ids.iter().try_for_each(|id| revalue(conn, id).map(|_| ()))
 }
 
 impl Store {
@@ -177,14 +195,14 @@ impl Store {
             store_latest_nav(&tx, code)?;
         }
         let mut valued = 0;
-        for (id, code) in &linked {
-            valued += usize::from(revalue(&tx, id, code)? > 0);
+        for (id, _) in &linked {
+            valued += usize::from(revalue(&tx, id)? > 0);
         }
         tx.commit()?;
         Ok(valued)
     }
 
-    /// Stores the cached latest NAV of a just-linked scheme and revalues that holding.
+    /// After a holding was linked, relinked or unlinked: stores the scheme's cached NAV and revalues.
     pub fn relink_nav(&mut self, holding_id: &str) -> Result<(), StoreError> {
         let tx = self.conn.transaction()?;
         let code: Option<String> = tx
@@ -194,15 +212,16 @@ impl Store {
                 |r| r.get(0),
             )
             .optional()?;
-        if let Some(code) = code.filter(|c| !c.is_empty()) {
+        if let Some(code) = code {
             store_latest_nav(&tx, &code)?;
-            revalue(&tx, holding_id, &code)?;
+            revalue(&tx, holding_id)?;
         }
         tx.commit()?;
         Ok(())
     }
 
     /// Schemes whose name contains every word of `query`, shortest names first; at most `limit`.
+    /// Closed schemes (no NAV in the 30 days before the newest one) come last.
     pub fn search_schemes(&self, query: &str, limit: usize) -> Result<Vec<Scheme>, StoreError> {
         let words: Vec<String> = query
             .split_whitespace()
@@ -220,7 +239,8 @@ impl Store {
         let cond = vec!["name LIKE ? ESCAPE '\\'"; words.len()].join(" AND ");
         let mut st = self.conn.prepare(&format!(
             "SELECT amfi_code, name, nav_micro, nav_date FROM invest_scheme WHERE {cond} \
-             ORDER BY length(name), name LIMIT {limit}"
+             ORDER BY nav_date < (SELECT date(MAX(nav_date), '-30 day') FROM invest_scheme), \
+             length(name), name LIMIT {limit}"
         ))?;
         let rows = st.query_map(rusqlite::params_from_iter(words.iter()), |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, String>(3)?))
@@ -270,9 +290,12 @@ impl Store {
             params![id, units_milli],
         )?;
         if n == 1 {
-            for (h, code) in linked_holdings(&tx)? {
-                revalue(&tx, &h, &code)?;
-            }
+            let holding: String = tx.query_row(
+                "SELECT holding_id FROM invest_contrib WHERE id=?1",
+                [id],
+                |r| r.get(0),
+            )?;
+            revalue(&tx, &holding)?;
         }
         tx.commit()?;
         Ok(n == 1)
@@ -326,9 +349,7 @@ impl Store {
                 params![id, share],
             )?;
         }
-        for (h, code) in linked_holdings(&tx)? {
-            revalue(&tx, &h, &code)?;
-        }
+        revalue(&tx, holding_id)?;
         tx.commit()?;
         Ok(TotalUnits::Set)
     }
@@ -336,37 +357,40 @@ impl Store {
     /// Invested vs. value per day, from the value rows (one per day a value exists), for one
     /// holding or, with None, the whole portfolio (each holding's latest value carried forward).
     pub fn growth_series(&self, holding: Option<&str>) -> Result<Vec<GrowthPoint>, StoreError> {
-        let like = holding.unwrap_or("%");
         let vals: Vec<(String, String, i64)> = self
             .conn
             .prepare(
                 "SELECT date, holding_id, value_minor FROM invest_value \
-                 WHERE deleted=0 AND holding_id LIKE ?1 ORDER BY date, id",
+                 WHERE deleted=0 AND (?1 IS NULL OR holding_id=?1) ORDER BY date, id",
             )?
-            .query_map([like], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .query_map([holding], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<Result<_, _>>()?;
         let contribs: Vec<(String, String, i64)> = self
             .conn
             .prepare(
                 "SELECT date, holding_id, amount_minor FROM invest_contrib \
-                 WHERE deleted=0 AND holding_id LIKE ?1 ORDER BY date",
+                 WHERE deleted=0 AND (?1 IS NULL OR holding_id=?1) ORDER BY date",
             )?
-            .query_map([like], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .query_map([holding], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<Result<_, _>>()?;
         let mut dates: Vec<&str> = vals.iter().map(|v| v.0.as_str()).collect();
         dates.dedup();
-        let mut latest: std::collections::HashMap<&str, i64> = Default::default();
+        let mut latest: std::collections::HashMap<&str, (&str, i64)> = Default::default();
         let mut vi = 0;
         let mut out = Vec::new();
         for d in dates {
             while vi < vals.len() && vals[vi].0.as_str() <= d {
-                latest.insert(vals[vi].1.as_str(), vals[vi].2);
+                latest.insert(vals[vi].1.as_str(), (vals[vi].0.as_str(), vals[vi].2));
                 vi += 1;
             }
-            // invested only in holdings that have a value by `d`, so the lines are comparable
+            // Only money each holding's latest value already covers, so the lines are comparable.
             let invested = contribs
                 .iter()
-                .filter(|c| c.0.as_str() <= d && latest.contains_key(c.1.as_str()))
+                .filter(|c| {
+                    latest
+                        .get(c.1.as_str())
+                        .is_some_and(|(vd, _)| c.0.as_str() <= *vd)
+                })
                 .map(|c| c.2)
                 .sum();
             out.push(GrowthPoint {
@@ -374,7 +398,7 @@ impl Store {
                     .parse()
                     .map_err(|_| StoreError::Corrupt(format!("date {d}")))?,
                 invested_minor: invested,
-                value_minor: latest.values().sum(),
+                value_minor: latest.values().map(|v| v.1).sum(),
             });
         }
         Ok(out)
@@ -410,8 +434,8 @@ Open Ended Schemes(Equity Scheme - Large Cap Fund)\n\
 \n\
 Axis Mutual Fund\n\
 \n\
-120465;INF846K01DP8;-;Axis Bluechip Fund - Direct Plan - Growth;Direct;Growth;58.4567;18-Dec-2026\n\
-120466;INF846K01DQ6;-;Axis Bluechip Fund - Regular Plan - Growth;Regular;Growth;N.A.;18-Dec-2026\n\
+120465;INF846K01DP8;-;Axis Bluechip Fund;Direct Plan;Growth;58.4567;18-Dec-2026\n\
+120466;INF846K01DQ6;-;Axis Bluechip Fund;Regular Plan;Growth;N.A.;18-Dec-2026\n\
 abc;x;-;Junk Row;Direct;Growth;10.0;18-Dec-2026\n\
 100001;x;-;Dated Wrong;Direct;Growth;10.0;99-Foo-2026\n\
 100002;x;-;Tiny Fund;Direct;Growth;0.5;19-Dec-2026\n";
@@ -447,6 +471,34 @@ abc;x;-;Junk Row;Direct;Growth;10.0;18-Dec-2026\n\
         assert_eq!(v[0].nav_micro, 58_456_700);
         assert_eq!(v[0].date, date(2026, 12, 18));
         assert_eq!(v[1].nav_micro, 500_000);
+    }
+
+    // Copied from the real file (2026-12-21): the plan and option are only in their own columns.
+    #[test]
+    fn plan_and_option_columns_are_part_of_the_name() {
+        let t = "Scheme Code;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Scheme Name;Plan;Option;Net Asset Value;Date\n\
+122639;INF879O01027;-;Parag Parikh Flexi Cap Fund;Direct Plan;Growth;96.4192;21-Dec-2026\n\
+122640;INF879O01019;-;Parag Parikh Flexi Cap Fund;Regular Plan;Growth;87.6921;21-Dec-2026\n\
+130947;INF109KA1I84;-;ICICI Prudential Corporate Bond Fund;;;14.9782;24-Apr-2020\n";
+        let names: Vec<String> = parse_amfi(t).into_iter().map(|s| s.name).collect();
+        assert_eq!(
+            names,
+            [
+                "Parag Parikh Flexi Cap Fund - Direct Plan - Growth",
+                "Parag Parikh Flexi Cap Fund - Regular Plan - Growth",
+                "ICICI Prudential Corporate Bond Fund",
+            ]
+        );
+    }
+
+    #[test]
+    fn search_lists_schemes_without_a_recent_nav_last() {
+        let (_d, mut s) = store();
+        let t = "Scheme Code;Scheme Name;Net Asset Value;Date\n1;Bond Fund;10.0;24-Apr-2020\n2;Bond Fund Direct Plan;11.0;21-Dec-2026\n";
+        s.apply_schemes(&parse_amfi(t)).unwrap();
+        let hits = s.search_schemes("bond", 10).unwrap();
+        assert_eq!(hits[0].code, "2");
+        assert_eq!(hits[1].code, "1");
     }
 
     #[test]
@@ -560,5 +612,106 @@ abc;x;-;Junk Row;Direct;Growth;10.0;18-Dec-2026\n\
         s.add_value(&b, date(2026, 2, 1), 50).unwrap();
         let g = s.growth_series(None).unwrap();
         assert_eq!((g[0].value_minor, g[1].value_minor), (100, 150));
+    }
+
+    /// Fund linked to 120465 with 10 units bought on 1 Dec and the 18 Dec NAV applied.
+    fn valued_fund(s: &mut Store) -> (String, String) {
+        let h = linked_fund(s, "120465");
+        let c = s
+            .add_contribution(&h, date(2026, 12, 1), 500_000, Some(10_000))
+            .unwrap()
+            .unwrap();
+        s.apply_schemes(&parse_amfi(SAMPLE)).unwrap();
+        (h, c)
+    }
+
+    fn link(s: &mut Store, id: &str, code: &str) {
+        let mut h = s.list_holdings().unwrap().remove(0);
+        assert_eq!(h.id, id);
+        h.amfi_code = code.into();
+        s.update_holding(&h).unwrap();
+        s.relink_nav(id).unwrap();
+    }
+
+    #[test]
+    fn a_typed_value_is_never_overwritten_by_a_nav() {
+        let (_d, mut s) = store();
+        let (h, _) = valued_fund(&mut s);
+        // typed after the NAV row exists, then the same file arrives again
+        s.add_value(&h, date(2026, 12, 18), 77_777).unwrap();
+        s.apply_schemes(&parse_amfi(SAMPLE)).unwrap();
+        s.relink_nav(&h).unwrap();
+        let typed = Some((date(2026, 12, 18), 77_777));
+        assert_eq!(s.positions().unwrap()[0].value, typed);
+        link(&mut s, &h, "");
+        assert_eq!(s.positions().unwrap()[0].value, typed);
+    }
+
+    #[test]
+    fn relinking_or_unlinking_drops_the_old_schemes_values() {
+        let (_d, mut s) = store();
+        let (h, _) = valued_fund(&mut s);
+        link(&mut s, &h, "100002");
+        let g = s.growth_series(Some(&h)).unwrap();
+        assert_eq!(g.len(), 1);
+        assert_eq!((g[0].date, g[0].value_minor), (date(2026, 12, 19), 500));
+        link(&mut s, &h, "");
+        assert_eq!(s.positions().unwrap()[0].value, None);
+    }
+
+    #[test]
+    fn contribution_changes_revalue_at_once() {
+        let (_d, mut s) = store();
+        let (h, first) = valued_fund(&mut s);
+        let second = s
+            .add_contribution(&h, date(2026, 12, 2), 500_000, Some(10_000))
+            .unwrap()
+            .unwrap();
+        assert_eq!(s.positions().unwrap()[0].value.unwrap().1, 116_913);
+        s.delete_contribution(&second).unwrap();
+        assert_eq!(s.positions().unwrap()[0].value.unwrap().1, 58_457);
+        // Back-dated without units: the value is unknown, not a false loss.
+        let third = s
+            .add_contribution(&h, date(2026, 12, 3), 900_000, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(s.positions().unwrap()[0].value, None);
+        s.delete_contribution(&third).unwrap();
+        s.delete_contribution(&first).unwrap();
+        assert_eq!(s.positions().unwrap()[0].value, None);
+    }
+
+    #[test]
+    fn growth_ignores_money_added_after_a_funds_last_value() {
+        let (_d, mut s) = store();
+        let (h, _) = valued_fund(&mut s);
+        s.add_contribution(&h, date(2026, 12, 20), 900_000, None)
+            .unwrap();
+        let other = linked_fund(&s, "");
+        s.add_value(&other, date(2026, 12, 21), 100).unwrap();
+        let last = s.growth_series(None).unwrap().pop().unwrap();
+        assert_eq!(last.invested_minor, 500_000);
+    }
+
+    #[test]
+    fn restoring_a_backup_does_not_double_nav_values() {
+        let (_d, mut s) = store();
+        let (h, _) = valued_fund(&mut s);
+        let bytes = s.export_workbook().unwrap();
+        s.import_workbook(&bytes).unwrap();
+        let n: i64 = s
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM invest_value WHERE holding_id=?1 AND deleted=0",
+                [&h],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 1);
+        let (_d2, mut fresh) = store();
+        fresh.import_workbook(&bytes).unwrap();
+        assert_eq!(fresh.positions().unwrap()[0].value.unwrap().1, 58_457);
+        link(&mut fresh, &h, "");
+        assert_eq!(fresh.positions().unwrap()[0].value, None);
     }
 }

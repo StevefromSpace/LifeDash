@@ -117,6 +117,7 @@ impl Store {
             .import_rows(&mut xl)
             .and_then(|report| self.validate_imported().map(|()| report))
             .and_then(|report| {
+                crate::invest_nav::revalue_all(&self.conn)?;
                 self.conn.execute_batch("COMMIT")?;
                 Ok(report)
             });
