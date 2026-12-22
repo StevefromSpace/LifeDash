@@ -1,11 +1,10 @@
-// Money page: Overview (Month/Week/Day), History, Accounts, Bills, Invest.
+// Money page: Overview (Month/Week/Day), History, Accounts, Bills.
 // Server endpoints: crates/server/src/api/{money,ledger,bills,invest}.rs.
 import { $, api, money, isoDay } from "./api.js";
 import { h, field, select, guarded, rupees, confirmDialog } from "./money-ui.js";
 import { renderYear } from "./money-year.js";
 import { matches, toCsv, download, payeeGuess } from "./money-tools.js";
 import { render as renderBillsPage } from "./bills.js";
-import { render as renderInvestPage } from "./invest.js";
 
 const SIDE_INCOME = "Side income";
 const ACCOUNT_KEY = "lifedash.money.account";
@@ -19,7 +18,6 @@ const SHELL = `
     <button type="button" class="seg-btn" data-tab="history" aria-pressed="false">History</button>
     <button type="button" class="seg-btn" data-tab="accounts" aria-pressed="false">Accounts</button>
     <button type="button" class="seg-btn" data-tab="bills" aria-pressed="false">Bills</button>
-    <button type="button" class="seg-btn" data-tab="invest" aria-pressed="false">Invest</button>
   </nav>
 </header>
 <div id="money-tab-body"></div>
@@ -1096,7 +1094,6 @@ async function openTab(tab) {
   const body = $("money-tab-body");
   body.replaceChildren();
   if (tab === "bills") return renderBillsPage(body, { embedded: true });
-  if (tab === "invest") return renderInvestPage(body, { embedded: true });
   if (tab === "history") return mountHistory(body);
   if (tab === "accounts") return mountAccounts(body);
   return mountOverview(body);
@@ -1107,6 +1104,6 @@ export async function render(view) {
   for (const b of view.querySelectorAll(".money-tabs .seg-btn")) {
     b.onclick = () => openTab(b.dataset.tab);
   }
-  const initial = location.hash === "#/bills" ? "bills" : location.hash === "#/invest" ? "invest" : "overview";
+  const initial = location.hash === "#/bills" ? "bills" : "overview";
   return openTab(initial);
 }

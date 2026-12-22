@@ -8,6 +8,7 @@ use axum::{
 };
 use jiff::civil::Date;
 use lifedash_core::invest::{self, Holding, Position};
+use lifedash_core::invest_nav::TotalUnits;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -30,6 +31,13 @@ pub fn routes() -> Router<AppState> {
             post(delete_contribution),
         )
         .route("/api/invest/record-sips", post(record_sips))
+        .route("/api/invest/schemes", get(schemes))
+        .route("/api/invest/contributions/{id}/units", post(set_units))
+        .route(
+            "/api/invest/holdings/{id}/total-units",
+            post(set_total_units),
+        )
+        .route("/api/invest/growth", get(growth))
         .route("/api/invest/values", post(add_value))
         .route("/api/invest/plans", post(add_plan))
         .route("/api/invest/plans/{id}/done", post(set_done))
@@ -71,8 +79,9 @@ fn position_json(p: &Position) -> Value {
     let h = &p.holding;
     json!({
         "id": h.id, "name": h.name, "kind": h.kind, "note": h.note, "sip_minor": h.sip_minor,
-        "sip_day": h.sip_day, "status": h.status, "account": h.account,
+        "sip_day": h.sip_day, "status": h.status, "account": h.account, "amfi_code": h.amfi_code,
         "invested_minor": p.invested_minor, "units_milli": p.units_milli,
+        "units_missing": p.units_missing, "invested_at_value_minor": p.invested_at_value_minor,
         "value_minor": p.value.map(|v| v.1), "value_date": p.value.map(|v| v.0.to_string()),
     })
 }
@@ -110,6 +119,8 @@ struct HoldingReq {
     status: String,
     #[serde(default)]
     account: String,
+    #[serde(default)]
+    amfi_code: String,
 }
 
 fn one() -> u8 {
@@ -134,6 +145,10 @@ impl HoldingReq {
         if !(1..=31).contains(&self.sip_day) {
             return Err(bad("SIP day must be 1 to 31"));
         }
+        let amfi_code = self.amfi_code.trim().to_string();
+        if amfi_code.len() > 20 || !amfi_code.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(bad("AMFI code must be digits only"));
+        }
         Ok(Holding {
             id,
             name,
@@ -143,6 +158,7 @@ impl HoldingReq {
             sip_day: self.sip_day,
             status: self.status,
             account: self.account.trim().chars().take(50).collect(),
+            amfi_code,
         })
     }
 }
@@ -152,7 +168,12 @@ async fn add_holding(
     Json(req): Json<HoldingReq>,
 ) -> Result<Json<Value>, ApiError> {
     let h = req.into_holding(String::new())?;
-    with_store(&st, move |s| Ok(json!({ "id": s.add_holding(&h)? }))).await
+    with_store(&st, move |s| {
+        let id = s.add_holding(&h)?;
+        s.relink_nav(&id)?;
+        Ok(json!({ "id": id }))
+    })
+    .await
 }
 
 async fn update_holding(
@@ -162,9 +183,11 @@ async fn update_holding(
 ) -> Result<Json<Value>, ApiError> {
     let h = req.into_holding(id)?;
     with_store(&st, move |s| {
-        s.update_holding(&h)?
-            .then(|| json!({ "ok": true }))
-            .ok_or_else(|| not_found("holding"))
+        if !s.update_holding(&h)? {
+            return Err(not_found("holding"));
+        }
+        s.relink_nav(&h.id)?;
+        Ok(json!({ "ok": true }))
     })
     .await
 }
@@ -192,6 +215,105 @@ async fn contributions(
                 .map(|c| json!({
                     "id": c.id, "date": c.date.to_string(),
                     "amount_minor": c.amount_minor, "units_milli": c.units_milli,
+                }))
+                .collect::<Vec<_>>()
+        ))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct SchemeQuery {
+    q: String,
+}
+
+/// Search the cached AMFI scheme list by name words (empty until the first NAV download).
+async fn schemes(
+    State(st): State<AppState>,
+    Query(q): Query<SchemeQuery>,
+) -> Result<Json<Value>, ApiError> {
+    with_store(&st, move |s| {
+        Ok(json!(
+            s.search_schemes(&q.q, 20)?
+                .iter()
+                .map(|x| json!({
+                    "code": x.code, "name": x.name,
+                    "nav_micro": x.nav_micro, "date": x.date.to_string(),
+                }))
+                .collect::<Vec<_>>()
+        ))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct UnitsReq {
+    /// Thousandths of a unit; null clears.
+    units_milli: Option<i64>,
+}
+
+async fn set_units(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+    Json(req): Json<UnitsReq>,
+) -> Result<Json<Value>, ApiError> {
+    if req
+        .units_milli
+        .is_some_and(|u| !(1..=1_000_000_000_000).contains(&u))
+    {
+        return Err(bad("units out of range"));
+    }
+    with_store(&st, move |s| {
+        s.set_contribution_units(&id, req.units_milli)?
+            .then(|| json!({ "ok": true }))
+            .ok_or_else(|| not_found("contribution"))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct TotalUnitsReq {
+    units_milli: i64,
+}
+
+async fn set_total_units(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+    Json(req): Json<TotalUnitsReq>,
+) -> Result<Json<Value>, ApiError> {
+    if !(1..=1_000_000_000_000).contains(&req.units_milli) {
+        return Err(bad("units out of range"));
+    }
+    with_store(&st, move |s| {
+        match s.set_total_units(&id, req.units_milli)? {
+            TotalUnits::Set => Ok(json!({ "ok": true })),
+            TotalUnits::NoHolding => Err(not_found("holding")),
+            TotalUnits::NothingMissing => Err(bad(
+                "every contribution already has units; edit those, or add the new purchase first",
+            )),
+            TotalUnits::TooSmall => Err(bad("total is smaller than the units already entered")),
+        }
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct GrowthQuery {
+    holding: Option<String>,
+}
+
+/// Invested vs. value per NAV day, for one holding or the whole portfolio.
+async fn growth(
+    State(st): State<AppState>,
+    Query(q): Query<GrowthQuery>,
+) -> Result<Json<Value>, ApiError> {
+    with_store(&st, move |s| {
+        Ok(json!(
+            s.growth_series(q.holding.as_deref())?
+                .iter()
+                .map(|p| json!({
+                    "date": p.date.to_string(),
+                    "invested_minor": p.invested_minor, "value_minor": p.value_minor,
                 }))
                 .collect::<Vec<_>>()
         ))
@@ -337,6 +459,60 @@ mod tests {
     use super::super::{routes, test_util::*};
     use axum::{body::Body, http::Request};
     use serde_json::json;
+
+    #[tokio::test]
+    async fn nav_link_units_and_growth_endpoints() {
+        let (_d, st) = test_state();
+        let app = routes(st);
+        let fund = |code: &str| json!({"name":"F","kind":"mutual_fund","status":"active","amfi_code":code});
+        let bad = post("/api/invest/holdings", fund("12x"));
+        assert_eq!(send(&app, bad).await.0.as_u16(), 400);
+        let (c, v) = send(&app, post("/api/invest/holdings", fund("120465"))).await;
+        assert_eq!(c.as_u16(), 200);
+        let id = v["id"].as_str().unwrap().to_string();
+        let (_, o) = send(
+            &app,
+            Request::get("/api/invest/overview")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(o["holdings"][0]["amfi_code"], "120465");
+        let (_, sch) = send(
+            &app,
+            Request::get("/api/invest/schemes?q=nothing")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(sch.as_array().unwrap().len(), 0);
+        let (c, v) = send(
+            &app,
+            post(
+                "/api/invest/contributions",
+                json!({"holding_id": id, "date": "2026-12-01", "amount_minor": 500000}),
+            ),
+        )
+        .await;
+        assert_eq!(c.as_u16(), 200);
+        let cid = v["id"].as_str().unwrap().to_string();
+        let units = |u: i64| {
+            post(
+                &format!("/api/invest/contributions/{cid}/units"),
+                json!({"units_milli": u}),
+            )
+        };
+        assert_eq!(send(&app, units(0)).await.0.as_u16(), 400);
+        assert_eq!(send(&app, units(10_000)).await.0.as_u16(), 200);
+        let (c, g) = send(
+            &app,
+            Request::get("/api/invest/growth")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!((c.as_u16(), g.as_array().unwrap().len()), (200, 0));
+    }
 
     #[tokio::test]
     async fn fund_sip_value_flow() {

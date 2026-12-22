@@ -1,6 +1,6 @@
 [package]
 name = "lifedash-app"
-version = "0.0.8"
+version = "0.0.9"
 description = "LifeDash"
 authors = []
 publish = false
@@ -33,6 +33,9 @@ tauri = { version = "2.13.0", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-updater = "2"
+# Same TLS stack the updater already uses (no new packages): plain HTTPS GET of the AMFI NAV file.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 [lints]
 workspace = true

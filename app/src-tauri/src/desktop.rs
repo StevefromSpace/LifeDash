@@ -234,6 +234,7 @@ fn tray(app: &mut App, url: String) -> Result<(), Box<dyn Error>> {
     tray.build(app)?;
     let handle = app.handle().clone();
     updates::spawn_auto(handle.clone(), move |msg| set_tooltip(&handle, msg));
+    crate::nav::spawn_daily();
     Ok(())
 }
 

@@ -19,6 +19,7 @@
 - **Updates:**
   - Automatic, from GitHub Releases, with no uninstall/reinstall.
   - Desktop uses signed `tauri-plugin-updater`. Android uses the same keystore with an increasing versionCode.
+- **Colour scheme (2026-12-22):** the v0.0.8 colours are permanent, in dark and light. Don't change the palette or which accent a page uses unless the owner asks. The Invest page keeps Money's accent; the Invest card and dots on Today stay blue.
 - **Calendar:** two-way Google Calendar. Samsung Calendar shows Google calendars.
 
 ## Non-negotiable engineering rules (production app)

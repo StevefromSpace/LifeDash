@@ -46,7 +46,9 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 ```
 
 ## Current status
-- **Branch:** `main` only (old feature branches deleted 2026-12-20; unfinished AMFI work is tagged `archive/invest-nav`, `archive/invest-auto`). Website MVP + Windows app shipped; latest release v0.0.7 (Today redesign + holding edit/delete); v0.0.8 (money leftovers + update notice) is on branch `fix/v0.0.8-money`, not released yet. Mobile: owner decided 2026-12-20 the phone keeps its OWN data (local SQLite, sync later); APK is prepared but not shipped until after v0.0.9 (v0.1.0). See CHANGELOG.md.
+- **Branch/release state (2026-12-21):** latest release **v0.0.8**. **v0.0.9** (daily NAV + growth chart + total-units box + Record-SIPs button removed + Invest UI polish) is PR #23 on `feat/v0.0.9-nav`, **NOT merged on purpose: owner wants to test it first on a copy of real data**. After owner OK: merge, tag v0.0.9, check `gh release view v0.0.9 --json isDraft`, then check the 0.0.8 -> 0.0.9 update. Auto-update has never been verified for 0.0.5->0.0.6, 0.0.7->0.0.8 or 0.0.8->0.0.9. The real AMFI file was downloaded and imported on 2026-12-22 (14,297 schemes); the fetch inside the desktop app itself is still unverified.
+- **DONE in PR #23 (owner approved 2026-12-21):** promoted Invest from a tab inside Money to its own sidebar module. Money has no Invest tab or link (owner decision 2026-12-22); contributions still debit a Money account. Invest is a top-level ROUTES entry (module ./invest.js, no DB change); phone width checked (4 bottom-bar items fit). Antigravity cannot be run headless; owner argues with it interactively.
+- **Workflow:** owner starts a new chat per major/minor version; this file is the handover. Mobile: phone keeps its OWN local SQLite (decided 2026-12-20); v0.1.0 = mobile + sync, only after v0.0.9 ships.
 - **Install/update on Windows:** use the NSIS installer from GitHub Releases; it updates itself. `scripts/install-windows.ps1` and `update-windows.ps1` are DEV ONLY (they register a background server that can shadow the app; the app now refuses to start next to an older one and tells the user to run `Unregister-ScheduledTask LifeDash`).
 - **Data:** `<install folder>\data\lifedash.db` (plain SQLite, no key; falls back to `%APPDATA%\LifeDash`). Daily backup (hourly check) to `data\backups\lifedash-YYYY-MM-DD.db` (written to a `.tmp`, integrity-checked, then renamed); keeps 14, plus the last 5 `pre-update-*.db`. Restore = stop the app and copy a backup back as `lifedash.db`, or use Excel import. The installer's uninstall may remove the install folder, so export to Excel now and then.
 - **Test vs prod on one machine:** prod = the installed app (`C:\LifeDash`, data in `C:\LifeDash\data`, port 3000). Test = a second copy on scratch data: `$env:LIFEDASH_DB="$env:TEMP\ld-scratch\lifedash.db"; $env:LIFEDASH_PORT=3001; cargo run -j 1 -p lifedash-server`, then open http://127.0.0.1:3001. Never point test at the real DB. Stop the scratch server afterwards.
@@ -55,7 +57,7 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 - Windows build no longer needs Strawberry Perl (SQLCipher/OpenSSL removed 2026-12-20).
 - **Android APK is built on GitHub, not locally** (decided 2026-12-12). Workflow `.github/workflows/android.yml` builds a debug arm64 APK on ubuntu and uploads artifact `lifedash-debug-apk`. Install: `gh run download -n lifedash-debug-apk` then `adb install -r <apk>`. Phone: Samsung Galaxy A16 (SM-A166P), USB debugging on. Not re-verified against v0.0.5. Next milestone v0.1.0 = mobile alpha (open question: phone holds its own data vs shows the laptop over Tailscale).
 - **Owner priority (2026-12-13): Money first.** Finish Money before touching other modules. Owner starts using the app **2026-12-30** to be ready for real use from **2027-01-01**.
-- **Parked:** AMFI NAV auto-valuation lives only as tags `archive/invest-nav` and `archive/invest-auto` (unverified). CAS PDF import is dropped (PDF import was removed on purpose).
+- **AMFI NAV is built in v0.0.9** (the old archive tags are obsolete). CAS PDF import is dropped (PDF import was removed on purpose).
 - **Phone access (website):** `scripts\phone-access.ps1` sets up `tailscale serve` (HTTPS, tailnet only, server stays on 127.0.0.1) and sets user env `LIFEDASH_HOST=<laptop>.ts.net` so the Host check accepts it. Needs Tailscale installed + signed in on laptop and phone (not installed yet as of 2026-12-14). The laptop must be on.
 - **Waiting on the user:** nothing blocking. (Statement import was removed 2026-12-15, so no more samples are needed for now; SMS auto-logging is the remaining automation idea and needs SMS samples + the Android app.)
 - **Statement import and encryption were removed on purpose** (owner decision); do not flag them as defects.
@@ -63,22 +65,26 @@ cargo tauri android build --debug --target aarch64 --apk   # phone (from app/)
 - **Owner timeline:** starts real use **2026-12-30**, real tracking from **2027-01-01**.
 
 ## Next steps
-1. **Merge PRs (owner's call):** merge PR #1 (`phase-0-core`, CI green), then PR #2 (`website-money`).
-2. **Finish Money v0.0 & UI checks:**
-   - Run `scripts\install-windows.ps1` after final UI/Rust changes so the `LifeDash` task uses the latest release binary.
-   - Check desktop width + dark mode contrast on `History`, `Accounts`, `Bills`, `Invest`, `Today`, `More`.
-   - Money polish: "money arrived" split screen, month-end leftover review (keep or sweep to Invest), bill auto-mark.
-   - Enter real opening balances (`Money → Accounts → Set balance`) before Dec 30.
-3. **Phone & Android (`com.lifedash.app.debug`):**
-   - Android has no backend yet (`app/ui` calls `/api/*`). Next for phone: either wire embedded `lifedash-server` into `app/src-tauri`, or run `scripts\phone-access.ps1` once Tailscale is installed on laptop and phone.
-   - `adb` is at `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`; launch: `adb shell am start -n com.lifedash.app.debug/com.lifedash.app.MainActivity`. PIN lock on Android still to do.
-   - Security facts: website login removed 2026-12-13; DB is plain SQLite since 2026-12-20; Host must be `127.0.0.1`/`localhost` (421), writes need header `x-lifedash` (403).
-4. **Later (v0.1+):**
-   - Resume AMFI NAV auto-valuation on `invest-nav` (fmt/clippy/test one cargo at a time, then FD auto-value + CAS PDF import).
-   - Sync per `docs/sync-design.md` (laptop server is a sync peer; `reconcile` must be order-independent; new migration needed for `user_hlc`, `extra_json`, `sync_*`).
-   - Android SMS auto-logging.
+1. **v0.0.9:** owner tests PR #23 (link a fund via Edit > Daily NAV, add units or Total units, check chart) -> merge -> tag -> check isDraft -> verify auto-update from 0.0.8. Invest-as-own-module is already in the PR.
+2. **Before real use (owner starts 2026-12-30, tracks from 2027-01-01):** enter real opening balances (Money > Accounts > Set balance); export Excel backup; back up the Tauri signing key `C:\Users\Johan Joseph\.tauri\lifedash.key`.
+3. **v0.1.0 mobile:** phone keeps its own SQLite; embed server in `app/src-tauri` for Android; sync per `docs/sync-design.md` (HLC, order-independent reconcile, new migration for `user_hlc`, `extra_json`, `sync_*`); Android NAV downloader; SMS auto-logging later. APK is built on GitHub (`android.yml`), adb at `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`.
+4. **Non-money audit findings** (gym/health/goals/tasks/notes) are recorded in the Log below for later.
 
 ## Log
+### 2026-12-21 — v0.0.9: daily NAV + growth chart (`feat/v0.0.9-nav`)
+- **2026-12-22 colours:** owner wants the v0.0.8 colour scheme permanently; the Invest page now uses `area: "money"` (lime dark, green light) again.
+- **2026-12-22 release audit:** no code blockers (v0.0.8 to candidate). Fixed the CHANGELOG download wording and the chart note. Accepted: restoring a 0.0.8 backup unlinks funds; no sale/redemption entry yet. Owner tested and ordered the release (no Antigravity review this time). Next: merge PR #23, tag v0.0.9, check that an installed 0.0.8 updates itself (never verified).
+- **2026-12-22 audit fixes:** migration 0015 adds `invest_value.from_nav`; `revalue` only ever rebuilds from_nav=1 rows, so typed values are never overwritten, and it runs on link/relink/unlink, contribution add/delete, units edits and Excel restore. AMFI Plan/Option columns are now part of the scheme name (four Parag Parikh plans looked identical before). Gain compares against money in on the value date. Units stay editable. Test copies already on v14 keep their old NAV rows as typed values. For v0.1.0 sync: from_nav=1 rows are hard-deleted and rebuilt with new ids, so exclude them from sync.
+- Migration 0014: `invest_holding.amfi_code`, `invest_scheme` (latest NAV of all AMFI schemes, search cache, not backed up), `invest_nav` (history of linked schemes, in the Excel backup). `crates/core/src/invest_nav.rs`: AMFI parser (by header name), exact integer valuation, `apply_schemes`/`relink_nav` write one `invest_value` row per NAV day, only when every contribution up to that day has units; `growth_series`.
+- Server: `GET /api/invest/schemes?q=`, `POST /api/invest/contributions/{id}/units`, `GET /api/invest/growth?holding=`, `holdings.amfi_code`; `lifedash_server::import_nav_text`.
+- Desktop: `app/src-tauri/src/nav.rs` downloads https://www.amfiindia.com/spages/NAVAll.txt 15 s after start then every 6 h (reqwest + rustls already in the lockfile via the updater). Android has no downloader yet (v0.1.0).
+- Removed the "Record this month's SIPs" button (owner decision 2026-12-21: SIP rows had no units and broke value maths). Server endpoint /api/invest/record-sips and its tests stay, unused by the UI.
+- POST /api/invest/holdings/{id}/total-units {units_milli}: fills only contributions without units, from the total minus those already set, split by amount (tests in invest_nav.rs). Year simulation (354 days, 708 entries, 2 funds, 405 contributions, scratch DB) all passed: growth vs independent calc, totals, relink, bad amfi code 400, backup 109 KB, no panics; month/year/txns 2-39 ms.
+- Invest UI polish (owner: "not production ready, graph ugly"): growth chart = value area + dashed invested line, grid, range pills; holdings rows show value large with invested, gain and %.
+- UI: AMFI search in the holding editor, inline units on contributions, growth card.
+- STATUS: PR #23 open, NOT merged on purpose: owner wants to test it first (2026-12-21). Next: owner tests, then merge, tag v0.0.9, check `gh release view v0.0.9 --json isDraft`. Then v0.1.0 (phone own SQLite + sync).
+- Not verified: the AMFI fetch from inside the desktop app; 0.0.8 -> 0.0.9 auto-update.
+
 ### 2026-12-21 — v0.0.8: money leftovers, update notice (`fix/v0.0.8-money`)
 - **Fixed (all with tests):** deleted SIP stayed deleted (`record_month_sips` dedupe now counts deleted rows); budget spent is net of refunds (`month_budgets`); bills need an account (`BillInput::checked`); Mark paid for any active bill (`app/ui/bills.js`); category delete text mentions the budget (`app/ui/money.js`); server-side double-submit guard on `POST /api/entry` (`AppState::is_duplicate_entry`, same entry within 3 s gives 409).
 - **Found by a new test:** Excel export failed for notes over 32,767 chars (cell limit) while the API allowed 50,000. `MAX_BODY_TEXT` is now 30,000 in `crates/server/src/api/tasks.rs`. Older notes longer than that would still break the export (none known).

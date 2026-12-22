@@ -44,6 +44,8 @@ static MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0011_saved_fixed.sql"),
     include_str!("../migrations/0012_account_savings.sql"),
     include_str!("../migrations/0013_no_default_accounts.sql"),
+    include_str!("../migrations/0014_invest_nav.sql"),
+    include_str!("../migrations/0015_invest_value_from_nav.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -480,8 +482,31 @@ mod tests {
                 [],
             )
             .unwrap();
+            let has_invest = k >= 4; // 0004 created the invest tables
+            if has_invest {
+                conn.execute_batch(
+                    "INSERT INTO invest_holding (id, name, kind, status) VALUES ('h','Fund','mutual_fund','active');
+                     INSERT INTO invest_contrib (id, holding_id, date, amount_minor, units_milli) VALUES ('c','h','2027-01-01',100,5);
+                     INSERT INTO invest_value (id, holding_id, date, value_minor) VALUES ('v','h','2027-01-02',777);",
+                )
+                .unwrap();
+            }
             drop(conn);
             let s = Store::open(&path).unwrap_or_else(|e| panic!("upgrade from v{k}: {e}"));
+            if has_invest {
+                // Unlinked fund, value still counted as typed by the user.
+                let kept: i64 = s
+                    .conn
+                    .query_row(
+                        "SELECT count(*) FROM invest_value v JOIN invest_holding h ON h.id=v.holding_id \
+                         JOIN invest_contrib c ON c.holding_id=h.id WHERE v.value_minor=777 AND v.from_nav=0 \
+                         AND h.amfi_code='' AND c.amount_minor=100 AND c.units_milli=5",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(kept, 1, "invest rows changed upgrading from v{k}");
+            }
             let n: i64 = s
                 .conn
                 .query_row(

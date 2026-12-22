@@ -34,6 +34,7 @@ const SHEETS: &[(&str, bool)] = &[
     ("invest_holding", true),
     ("invest_contrib", false),
     ("invest_value", false),
+    ("invest_nav", false),
     ("invest_plan", true),
     ("gym_exercise", true),
     ("gym_template", true),
@@ -53,7 +54,7 @@ const SHEETS: &[(&str, bool)] = &[
 /// Tables deliberately left out of the backup (no feature writes them). A test fails if a table
 /// is in neither list, so a new feature can't silently miss the backup.
 #[cfg(test)]
-const NOT_BACKED_UP: &[&str] = &["health_target"];
+const NOT_BACKED_UP: &[&str] = &["health_target", "invest_scheme"];
 
 #[derive(Debug, thiserror::Error)]
 pub enum WorkbookError {
@@ -116,6 +117,7 @@ impl Store {
             .import_rows(&mut xl)
             .and_then(|report| self.validate_imported().map(|()| report))
             .and_then(|report| {
+                crate::invest_nav::revalue_all(&self.conn)?;
                 self.conn.execute_batch("COMMIT")?;
                 Ok(report)
             });

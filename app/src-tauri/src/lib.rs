@@ -4,6 +4,8 @@
 #[cfg(desktop)]
 mod desktop;
 #[cfg(desktop)]
+mod nav;
+#[cfg(desktop)]
 mod updates;
 
 #[cfg(mobile)]
